@@ -61,6 +61,22 @@ final class ForkKeyboardSenseVoice {
         }
     }
 
+    /// The fork's reason for the keyboard to hand its Dictate to Hex, asked before upstream's in
+    /// `KeyboardViewController.syncLocalDictationAvailability`: `.openedHex` while
+    /// `ForkSenseVoiceWarmRestart.opensHex`, so the route is `.opensHex(.openedHex)`, which from iOS 26
+    /// shows no line and opens Hex with the cold start's URL (`KeyboardViewModel.dictateWhereUnavailable`)
+    /// from Dictate, the Hex key, and the bar's Hex mark; else nil, and upstream's reason stands.
+    static var warmRestartReason: KeyboardSelfDictation.Reason? {
+        guard ForkSenseVoice.isEnabled else { return nil }
+        let opensHex = ForkSenseVoiceWarmRestart.opensHex(
+            applies: ForkSenseVoice.skipReason(enabled: true, installed: ForkSenseVoice.isInstalled, language: ForkSenseVoice.dictationLanguage) == nil,
+            droplineSelected: ForkDroplineSettings().isSelected,
+            warmDuration: KeyboardBridge().warmDuration,
+            keyboardReads: ForkSenseVoiceLoader.state == .loaded || shared.loadTask != nil || KeyboardParakeet.shared.holdsModel
+        )
+        return opensHex ? .openedHex : nil
+    }
+
     /// iOS warned the keyboard about memory: the model goes (a read under way keeps it until it
     /// ends), and no new load starts in this process for `KeyboardParakeet.reloadAfterWarning`.
     func handleMemoryWarning() {
