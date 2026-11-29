@@ -1,22 +1,18 @@
 @preconcurrency import CoreML
-import CoreVideo
 import FluidAudio
 import Foundation
 
 /// SenseVoice-Small from FluidAudio's `FluidInference/sensevoice-small-coreml` files: features
-/// computed here (`ForkSenseVoiceFeatures`), the fp16 encoder and its CTC head on the Neural
-/// Engine, then greedy CTC decoding. FluidAudio's `SenseVoiceManager` drops the language
-/// SenseVoice detected and asks for text without punctuation (`woitn`), so the fork runs the
-/// encoder itself.
+/// computed here (`ForkSenseVoiceFeatures`), the int8 encoder (`ForkSenseVoiceShapes`' copy) and
+/// its CTC head on the Neural Engine, then greedy CTC decoding. FluidAudio's `SenseVoiceManager`
+/// drops the language SenseVoice detected and asks for text without punctuation (`woitn`), so the
+/// fork runs the encoder itself.
 actor ForkSenseVoiceEngine {
     struct Reading: Equatable, Sendable {
         /// SenseVoice's text: Simplified Chinese, with punctuation and digits.
         let text: String
         /// The language SenseVoice detected (`zh`, `yue`, `en`, `ja`, `ko`), or "" for none.
         let language: String
-        /// A read into an output backing threw and the same read without one worked
-        /// (`logitsBuffers`); the engine then reads without them.
-        var retried = false
     }
 
     static let sampleRate = SenseVoiceConfig.sampleRate
@@ -27,25 +23,17 @@ actor ForkSenseVoiceEngine {
     static let languageQueries: [String: Int32] = ["zh": 3, "en": 4, "yue": 7, "ja": 11, "ko": 12]
     /// SentencePiece tokens, the logits' last dimension.
     static let vocabularySize = 25_055
-    /// Where the encoder runs: the fp16 encoder reads NaN off the Neural Engine (the model's card).
+    /// Where the encoder runs: it computes in fp16, which reads NaN off the Neural Engine (the model's card).
     static let computeUnits = MLComputeUnits.cpuAndNeuralEngine
     private let encoder: MLModel
     private let vocabulary: [Int: String]
-    /// One logits array per encoder bucket, reused, in an IOSurface the Neural Engine writes
-    /// into: Core ML frees the arrays it allocates seconds late, so reads back to back (a long
-    /// recording's pieces) each added 13 MB on a Mac, and an `MLMultiArray` of our own didn't help.
-    /// A buffer is kept once a read into it works. FluidAudio passes none, and this one, 25,055
-    /// wide, has only run on a Mac and in the simulator, so a read that throws with it is read again
-    /// without, and once that works the engine reads without them (`backingsOff`).
-    private var logitsBuffers: [Int: MLMultiArray] = [:]
-    private var backingsOff = false
 
-    /// The fp16 encoder and the vocabulary in FluidAudio's folder. The folder's preprocessor
-    /// model isn't loaded (`ForkSenseVoiceFeatures` says why).
+    /// The int8 encoder (`ForkSenseVoiceShapes.encoder`) and the vocabulary in FluidAudio's folder.
+    /// The folder's preprocessor model isn't loaded (`ForkSenseVoiceFeatures` says why).
     init(directory: URL) throws {
         let configuration = MLModelConfiguration()
         configuration.computeUnits = Self.computeUnits
-        encoder = try MLModel(contentsOf: directory.appendingPathComponent(ModelNames.SenseVoice.encoderFile), configuration: configuration)
+        encoder = try MLModel(contentsOf: ForkSenseVoiceShapes.encoder(directory.appendingPathComponent(ModelNames.SenseVoice.encoderInt8File)), configuration: configuration)
         let tokens = try JSONDecoder().decode([String].self, from: Data(contentsOf: directory.appendingPathComponent(ModelNames.SenseVoice.vocabularyFile)))
         vocabulary = Dictionary(uniqueKeysWithValues: tokens.enumerated().map { ($0.offset, $0.element) })
     }
@@ -62,34 +50,31 @@ actor ForkSenseVoiceEngine {
         let bucket: Int
         let language: String?
         let underlying: any Error
-        /// Whether the prediction that threw wrote into an output backing; it was then read again
-        /// without one, which threw `retry`.
-        var backing = false
-        var retry: (any Error)?
     }
 
-    /// A prediction into an output backing threw `underlying`, and the same one without it threw `retry`.
-    private struct BackedFailure: Error {
-        let underlying: any Error
-        let retry: any Error
-    }
-
-    /// Reads 16 kHz mono samples in [-1, 1], at most `ForkSenseVoiceSegments.longestPiece`, in
-    /// `language` (`languageQueries`), or in the language SenseVoice detects when nil. Throws a
-    /// `ReadFailure` naming `piece` of `pieces`.
+    /// Reads 16 kHz mono samples in [-1, 1] in `language` (`languageQueries`), or in the language
+    /// SenseVoice detects when nil, in `ForkSenseVoiceSegments.pieces` of at most 15 s, the longest the
+    /// encoder takes (`ForkSenseVoiceShapes.buckets`): a live tail outgrows that when rounds are
+    /// skipped. Throws a `ReadFailure` naming `piece` of `pieces`.
     func read(_ samples: [Float], language: String? = nil, piece: Int = 1, of pieces: Int = 1) throws -> Reading {
+        let ranges = ForkSenseVoiceSegments.pieces(count: samples.count, samples: samples)
+        guard ranges.count > 1 else { return try readPiece(samples, language: language, piece: piece, of: pieces) }
+        let readings = try ranges.map { try readPiece(Array(samples[$0]), language: language, piece: piece, of: pieces) }
+        return Reading(text: readings.map(\.text).reduce("", ForkSenseVoiceSegments.joined), language: readings.first { !$0.language.isEmpty }?.language ?? "")
+    }
+
+    private func readPiece(_ samples: [Float], language: String?, piece: Int, of pieces: Int) throws -> Reading {
         // Core ML's arrays are autoreleased: a keyboard reading every 2 s would hold each one.
         try autoreleasepool {
             let features = ForkSenseVoiceFeatures.rows(samples + [Float](repeating: 0, count: max(0, Self.shortestRead - samples.count)))
-            let frames = min(features.count, SenseVoiceConfig.maxFrames)
-            let bucket = SenseVoiceConfig.pickBucket(forFrames: frames)
+            let frames = features.count
+            let bucket = ForkSenseVoiceShapes.buckets.first { $0 >= frames } ?? frames
             do {
-                let (logits, retried) = try encode(features.values, frames: frames, bucket: bucket, language: language.flatMap { Self.languageQueries[$0] } ?? Self.autoLanguage)
-                var reading = Self.reading(from: decodeCtcTokenIds(Self.greedy(logits, frames: SenseVoiceConfig.numQueryTokens + frames), vocabulary: vocabulary))
-                reading.retried = retried
-                return reading
-            } catch let failure as BackedFailure {
-                throw ReadFailure(piece: piece, pieces: pieces, frames: frames, bucket: bucket, language: language, underlying: failure.underlying, backing: true, retry: failure.retry)
+                guard ForkSenseVoiceShapes.buckets.contains(bucket) else {
+                    throw ASRError.processingFailed("SenseVoice can't read \(frames) frames at once")
+                }
+                let logits = try encode(features.values, frames: frames, bucket: bucket, language: language.flatMap { Self.languageQueries[$0] } ?? Self.autoLanguage)
+                return Self.reading(from: decodeCtcTokenIds(Self.greedy(logits, frames: SenseVoiceConfig.numQueryTokens + frames), vocabulary: vocabulary))
             } catch {
                 throw ReadFailure(piece: piece, pieces: pieces, frames: frames, bucket: bucket, language: language, underlying: error)
             }
@@ -114,7 +99,7 @@ actor ForkSenseVoiceEngine {
         let text = readings.reduce("") { text, reading in
             ForkSenseVoiceSegments.joined(text, ForkSenseVoiceText.written(reading.text, language: language, dictationLanguage: dictationLanguage))
         }
-        return Reading(text: text, language: language, retried: readings.contains { $0.retried })
+        return Reading(text: text, language: language)
     }
 
     /// The language tag SenseVoice writes first, and the text with every `<|…|>` tag removed,
@@ -125,9 +110,10 @@ actor ForkSenseVoiceEngine {
         return Reading(text: text.contains { $0.isLetter || $0.isNumber } ? text : "", language: language == "nospeech" ? "" : language)
     }
 
-    /// The CTC logits of `frames` padded to `bucket`, the 4 query frames first, and whether the
-    /// read into an output backing threw and worked without it.
-    private func encode(_ features: [Float], frames: Int, bucket: Int, language: Int32) throws -> (logits: MLMultiArray, retried: Bool) {
+    /// The CTC logits of `frames` padded to `bucket`, the 4 query frames first, in an array Core ML
+    /// allocates. An output backing of our own fails every read on an iPhone ("Output backings cannot
+    /// be used for a dynamic output feature named 'ctc_logits'", iOS 27.2.1), though not on a Mac.
+    private func encode(_ features: [Float], frames: Int, bucket: Int, language: Int32) throws -> MLMultiArray {
         let width = ForkSenseVoiceFeatures.width
         let speech = try MLMultiArray(shape: [1, bucket as NSNumber, width as NSNumber], dataType: .float32)
         let target = speech.dataPointer.assumingMemoryBound(to: Float32.self)
@@ -138,46 +124,16 @@ actor ForkSenseVoiceEngine {
             array[0] = NSNumber(value: value)
             return MLFeatureValue(multiArray: array)
         }
-        let inputs = try MLDictionaryFeatureProvider(dictionary: [
+        let output = try encoder.prediction(from: MLDictionaryFeatureProvider(dictionary: [
             "speech": MLFeatureValue(multiArray: speech),
             "speech_lengths": try scalar(Int32(frames)),
             "language": try scalar(language),
             "textnorm": try scalar(Self.withPunctuation),
-        ])
-        guard !backingsOff, let buffer = logitsBuffers[bucket] ?? Self.logitsBuffer(rows: bucket + SenseVoiceConfig.numQueryTokens) else {
-            return (try Self.logits(encoder.prediction(from: inputs)), false)
-        }
-        let options = MLPredictionOptions()
-        options.outputBackings = ["ctc_logits": buffer]
-        do {
-            let logits = try Self.logits(encoder.prediction(from: inputs, options: options))
-            logitsBuffers[bucket] = buffer
-            return (logits, false)
-        } catch {
-            do {
-                let logits = try Self.logits(encoder.prediction(from: inputs))
-                backingsOff = true
-                logitsBuffers = [:]
-                return (logits, true)
-            } catch let retry {
-                throw BackedFailure(underlying: error, retry: retry)
-            }
-        }
-    }
-
-    private static func logits(_ output: any MLFeatureProvider) throws -> MLMultiArray {
+        ]))
         guard let logits = output.featureValue(for: "ctc_logits")?.multiArrayValue else {
             throw ASRError.processingFailed("SenseVoice encoder produced no ctc_logits")
         }
         return logits
-    }
-
-    private static func logitsBuffer(rows: Int) -> MLMultiArray? {
-        var buffer: CVPixelBuffer?
-        let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as CFDictionary
-        guard CVPixelBufferCreate(nil, vocabularySize, rows, kCVPixelFormatType_OneComponent16Half, attributes, &buffer) == kCVReturnSuccess,
-              let buffer else { return nil }
-        return MLMultiArray(pixelBuffer: buffer, shape: [1, rows as NSNumber, vocabularySize as NSNumber])
     }
 
     /// Each frame's most likely token, blanks dropped and repeats collapsed.

@@ -4,7 +4,7 @@ import XCTest
 @testable import HEX
 
 /// SenseVoice with its real model, opt-in: `TEST_RUNNER_HEX_SENSEVOICE_MODEL` names a folder with
-/// FluidAudio's fp16 files and `TEST_RUNNER_HEX_SENSEVOICE_AUDIO` a recording. Replays the recording
+/// FluidAudio's int8 files and `TEST_RUNNER_HEX_SENSEVOICE_AUDIO` a recording. Replays the recording
 /// through the keyboard's live rounds every 2 s, then the final read, and reports each round's time
 /// and the process's peak footprint between `SENSEVOICE-MODEL` and `SENSEVOICE-MODEL-END`.
 final class ForkSenseVoiceModelTests: XCTestCase {

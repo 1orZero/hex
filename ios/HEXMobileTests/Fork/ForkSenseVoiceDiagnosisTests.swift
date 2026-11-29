@@ -29,8 +29,6 @@ final class ForkSenseVoiceDiagnosisTests: XCTestCase {
         XCTAssertEqual(record.frames, 112)
         XCTAssertEqual(record.bucket, 128)
         XCTAssertEqual(record.language, "yue")
-        XCTAssertEqual(record.backing, false)
-        XCTAssertNil(record.retry)
         XCTAssertEqual(record.audio, 21.75)
         XCTAssertEqual(record.seconds, 0.42)
         XCTAssertEqual(record.memory, 1391)
@@ -45,19 +43,14 @@ final class ForkSenseVoiceDiagnosisTests: XCTestCase {
     }
 
     @MainActor
-    func testAReadThatThrewIntoABackingSaysHowTheReadWithoutItWent() {
-        let backed = error("com.apple.CoreML", 0, "Unable to compute the prediction using ML Program.")
-        let failure = ForkSenseVoiceEngine.ReadFailure(
-            piece: 1, pieces: 1, frames: 362, bucket: 512, language: nil, underlying: backed,
-            backing: true, retry: error("com.apple.appleneuralengine", 3, "ANE refused")
-        )
+    func testALiveReadErrorIsLoggedButNotListedAsADictation() {
+        let coreML = error("com.apple.CoreML", 0, "Unable to compute the prediction using ML Program.")
+        let failure = ForkSenseVoiceEngine.ReadFailure(piece: 1, pieces: 1, frames: 230, bucket: 256, language: nil, underlying: coreML)
 
         let record = ForkSenseVoice.failure(failure, event: "live", audio: 21.75, seconds: 0.2, memory: 90)
 
         XCTAssertEqual(record.event, "live")
         XCTAssertEqual(record.detail, "error com.apple.CoreML 0")
-        XCTAssertEqual(record.backing, true)
-        XCTAssertEqual(record.retry, "failed com.apple.appleneuralengine 3")
         XCTAssertEqual(record.error?.map(\.domain), ["com.apple.CoreML"])
         XCTAssertEqual(ForkSenseVoiceRecentDictations.rows(try? JSONEncoder.log.encode([record]), now: .now), [])
     }
@@ -68,7 +61,6 @@ final class ForkSenseVoiceDiagnosisTests: XCTestCase {
         XCTAssertEqual(record.error?.count, 1)
         XCTAssertNil(record.piece)
         XCTAssertNil(record.bucket)
-        XCTAssertNil(record.backing)
         XCTAssertNil(record.language)
     }
 
@@ -113,7 +105,7 @@ final class ForkSenseVoiceDiagnosisTests: XCTestCase {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let json = try XCTUnwrap(String(data: encoder.encode(ForkSenseVoice.Record(event: "transcribed", detail: "SenseVoice-Small", audio: 4.9)), encoding: .utf8))
-        for key in ["error", "piece", "frames", "bucket", "backing", "retry", "units", "devices", "neural", "neuralFootprint", "available", "os", "state"] {
+        for key in ["error", "piece", "frames", "bucket", "units", "devices", "neural", "neuralFootprint", "available", "os", "state"] {
             XCTAssertFalse(json.contains("\"\(key)\""), key)
         }
 
@@ -144,8 +136,7 @@ final class ForkSenseVoiceDiagnosisTests: XCTestCase {
             chain = longest("com.apple.CoreML", depth, under: chain)
         }
         let failure = ForkSenseVoiceEngine.ReadFailure(
-            piece: 10, pieces: 10, frames: 1_800, bucket: 1_800, language: "yue", underlying: chain,
-            backing: true, retry: longest("com.apple.appleneuralengine", -2_147_483_648)
+            piece: 10, pieces: 10, frames: 256, bucket: 256, language: "yue", underlying: chain
         )
         let records = (0 ..< ForkSenseVoice.Record.limit).map { _ in
             var record = ForkSenseVoice.failure(failure, audio: 119.99, seconds: 123.45, memory: 1_391)

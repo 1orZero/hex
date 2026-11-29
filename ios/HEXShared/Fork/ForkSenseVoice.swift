@@ -35,7 +35,7 @@ nonisolated enum ForkSenseVoice {
     }
 
     static var isInstalled: Bool {
-        SpeechModelStore.isComplete(directory) && SenseVoiceModels.modelsExist(at: directory, precision: .fp16)
+        SpeechModelStore.isComplete(directory) && SenseVoiceModels.modelsExist(at: directory, precision: .int8)
     }
 
     /// English, Mandarin, or Cantonese in any region.
@@ -111,12 +111,7 @@ nonisolated enum ForkSenseVoice {
         let state = Task { await applicationState() }
         let peak = PeakFootprint()
         defer { peak.stop() }
-        func finish(_ record: Record, retried: Bool = false) {
-            var record = record
-            if retried {
-                record.backing = true
-                record.retry = "succeeded"
-            }
+        func finish(_ record: Record) {
             note(record, state: state)
         }
         var audio: TimeInterval?
@@ -145,10 +140,10 @@ nonisolated enum ForkSenseVoice {
             let reading = try await engine.readWhole(samples, dictationLanguage: dictationLanguage)
             let seconds = (ContinuousClock.now - started) / .seconds(1)
             if let reason = textReason(reading.text, language: reading.language, audio: length) {
-                finish(Record(event: "fallback", detail: reason, language: reading.language, audio: length, seconds: seconds, memory: peak.megabytes), retried: reading.retried)
+                finish(Record(event: "fallback", detail: reason, language: reading.language, audio: length, seconds: seconds, memory: peak.megabytes))
                 return nil
             }
-            finish(Record(event: "transcribed", detail: engineName, language: reading.language, audio: length, seconds: seconds, memory: peak.megabytes), retried: reading.retried)
+            finish(Record(event: "transcribed", detail: engineName, language: reading.language, audio: length, seconds: seconds, memory: peak.megabytes))
             return reading.text
         } catch {
             finish(failure(error, audio: audio, seconds: (ContinuousClock.now - started) / .seconds(1), memory: peak.megabytes))
@@ -163,8 +158,7 @@ nonisolated enum ForkSenseVoice {
 
     /// The record of a read that threw, `fallback` for a dictation (Error in Recent dictations) or
     /// `live` for live words: `error <domain> <code>` of the outermost error, the whole chain, where
-    /// Core ML ran it, and for a read, its piece, frames, bucket, the language it was read in, and
-    /// whether it wrote into an output backing and how reading it again without one went.
+    /// Core ML ran it, and for a read, its piece, frames, bucket, and the language it was read in.
     static func failure(_ error: any Error, event: String = "fallback", audio: Double?, seconds: Double, memory: Double) -> Record {
         let read = error as? ForkSenseVoiceEngine.ReadFailure
         let root = rootError(error)
@@ -174,8 +168,6 @@ nonisolated enum ForkSenseVoice {
             record.piece = "\(read.piece)/\(read.pieces)"
             record.frames = read.frames
             record.bucket = read.bucket
-            record.backing = read.backing
-            record.retry = read.retry.map { let retry = $0 as NSError; return "failed \(retry.domain) \(retry.code)" }
         }
         record.addCompute()
         return record
@@ -295,12 +287,6 @@ nonisolated enum ForkSenseVoice {
         var piece: String?
         var frames: Int?
         var bucket: Int?
-        /// For a read error: whether the prediction that threw wrote into an output backing
-        /// (`ForkSenseVoiceEngine`), and how reading it again without one went (`failed <domain>
-        /// <code>`). For a dictation whose read worked only without it: `true` and `succeeded`, after
-        /// which the process's engine reads without backings.
-        var backing: Bool?
-        var retry: String?
         /// For an error or a load (`addCompute`): the encoder's compute units, the devices Core ML
         /// lists, the Neural Engine memory the process held in MB outside its footprint (`neural`) and
         /// in it (`neuralFootprint`; iOS 27 may count it there), what `os_proc_available_memory` left
@@ -413,8 +399,8 @@ nonisolated enum ForkSenseVoice {
 /// Loads SenseVoice once per process: the app's when a dictation starts or the download finishes,
 /// the keyboard's as it opens (`ForkKeyboardSenseVoice`). Dictations don't wait for it
 /// (`ForkSenseVoice.fallbackReason`): the first load of a new build compiles the encoder for the
-/// Neural Engine, 93–101 s on a Mac, against 0.1–0.2 s for later loads. A load that fails isn't
-/// tried again in that process.
+/// Neural Engine, 23–31 s on a Mac (`ForkSenseVoiceShapes`), against 0.1 s for later loads. A load
+/// that fails isn't tried again in that process.
 actor ForkSenseVoiceLoader {
     enum State: Sendable { case notLoaded, loaded, failed }
     /// A read found no engine: a memory warning let the keyboard's go.
@@ -440,8 +426,8 @@ actor ForkSenseVoiceLoader {
     /// The loaded engine, without loading it.
     func current() -> ForkSenseVoiceEngine? { loaded }
 
-    /// Lets the loaded engine go, its logits with it (Core ML keeps about 28 MB of the first
-    /// load), so the next use loads it again; one still loading isn't kept when it finishes, and
+    /// Lets the loaded engine go (Core ML keeps about 28 MB of the first load), so the next use
+    /// loads it again; one still loading isn't kept when it finishes, and
     /// a read under way keeps it until it ends. False when none was loaded or loading.
     func release() -> Bool {
         if loaded != nil {
