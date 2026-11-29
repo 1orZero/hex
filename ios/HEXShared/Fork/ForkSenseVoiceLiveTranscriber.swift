@@ -132,7 +132,7 @@ final class ForkSenseVoiceLiveTranscriber: LiveTranscriptSource {
             onUpdate?(live.apply(reading, of: round))
         case .failure(let error):
             guard !(error is CancellationError) else { return }
-            let ns = error as NSError
+            let ns = ForkSenseVoice.rootError(error)
             Self.log.error("SenseVoice live: read failed (\(ns.domain, privacy: .public) \(ns.code))")
             failed = true
             onFailure?("SenseVoice failed (\(ns.domain) \(ns.code))")

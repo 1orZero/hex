@@ -51,6 +51,16 @@ nonisolated enum ForkSenseVoiceBudget {
 
     /// This process's physical footprint, the number iOS holds against its limit.
     static func footprint() -> Int {
+        vmInfo().map { Int($0.phys_footprint) } ?? 0
+    }
+
+    /// The Neural Engine memory this process holds, outside its footprint (from iOS 27 it is the
+    /// process's; 0 before), as `KeyboardParakeet.memory` reads it.
+    static func neuralEngineMemory() -> Int {
+        vmInfo().map { Int($0.ledger_tag_neural_nofootprint + $0.ledger_tag_neural_nofootprint_compressed) } ?? 0
+    }
+
+    private static func vmInfo() -> task_vm_info_data_t? {
         var info = task_vm_info_data_t()
         var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
         let result = withUnsafeMutablePointer(to: &info) {
@@ -58,7 +68,7 @@ nonisolated enum ForkSenseVoiceBudget {
                 task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
             }
         }
-        return result == KERN_SUCCESS ? Int(info.phys_footprint) : 0
+        return result == KERN_SUCCESS ? info : nil
     }
 }
 

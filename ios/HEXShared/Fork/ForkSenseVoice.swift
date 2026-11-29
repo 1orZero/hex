@@ -5,6 +5,7 @@ import FluidAudio
 import Foundation
 import os
 import OSLog
+import UIKit
 
 /// Labs › SenseVoice（中文） (fork): while it is on, its model is downloaded, and the dictation
 /// language is English, Mandarin, or Cantonese, SenseVoice-Small (`ForkSenseVoiceEngine`) writes
@@ -109,6 +110,11 @@ nonisolated enum ForkSenseVoice {
         let started = ContinuousClock.now
         let peak = PeakFootprint()
         defer { peak.stop() }
+        func finish(_ record: Record) async {
+            var record = record
+            record.state = await applicationState()
+            note(record)
+        }
         var audio: TimeInterval?
         do {
             let file = try AVAudioFile(forReading: url)
@@ -123,27 +129,67 @@ nonisolated enum ForkSenseVoice {
             )
             if let reason {
                 if reason == "loading" { ForkSenseVoiceLoader.load() }
-                note(Record(event: "fallback", detail: reason, audio: length, memory: peak.megabytes))
+                await finish(Record(event: "fallback", detail: reason, audio: length, memory: peak.megabytes))
                 return nil
             }
             // A memory warning may have let the keyboard's model go since; it isn't loaded again here.
             guard let engine = await ForkSenseVoiceLoader.shared.current() else {
-                note(Record(event: "fallback", detail: "not-loaded", audio: length, memory: peak.megabytes))
+                await finish(Record(event: "fallback", detail: "not-loaded", audio: length, memory: peak.megabytes))
                 return nil
             }
             let samples = try AudioConverter(sampleRate: Double(ForkSenseVoiceEngine.sampleRate)).resampleAudioFile(url)
             let reading = try await engine.readWhole(samples, dictationLanguage: dictationLanguage)
             let seconds = (ContinuousClock.now - started) / .seconds(1)
             if let reason = textReason(reading.text, language: reading.language, audio: length) {
-                note(Record(event: "fallback", detail: reason, language: reading.language, audio: length, seconds: seconds, memory: peak.megabytes))
+                await finish(Record(event: "fallback", detail: reason, language: reading.language, audio: length, seconds: seconds, memory: peak.megabytes))
                 return nil
             }
-            note(Record(event: "transcribed", detail: engineName, language: reading.language, audio: length, seconds: seconds, memory: peak.megabytes))
+            await finish(Record(event: "transcribed", detail: engineName, language: reading.language, audio: length, seconds: seconds, memory: peak.megabytes))
             return reading.text
         } catch {
-            let ns = error as NSError
-            note(Record(event: "fallback", detail: "error \(ns.domain) \(ns.code)", audio: audio, memory: peak.megabytes))
+            await finish(failure(error, audio: audio, seconds: (ContinuousClock.now - started) / .seconds(1), memory: peak.megabytes))
             return nil
+        }
+    }
+
+    /// The error a read threw, without the piece `ForkSenseVoiceEngine.ReadFailure` adds.
+    static func rootError(_ error: any Error) -> NSError {
+        ((error as? ForkSenseVoiceEngine.ReadFailure)?.underlying ?? error) as NSError
+    }
+
+    /// The `fallback` record of a dictation whose read threw: `error <domain> <code>` of the
+    /// outermost error (Error in Recent dictations), the whole chain, where Core ML ran it, and for a
+    /// read, its piece, frames, bucket, and the language it was read in.
+    static func failure(_ error: any Error, audio: Double?, seconds: Double, memory: Double) -> Record {
+        let read = error as? ForkSenseVoiceEngine.ReadFailure
+        let root = rootError(error)
+        var record = Record(event: "fallback", detail: "error \(root.domain) \(root.code)", language: read?.language, audio: audio, seconds: seconds, memory: memory)
+        record.error = ErrorLink.chain(root)
+        if let read {
+            record.piece = "\(read.piece)/\(read.pieces)"
+            record.frames = read.frames
+            record.bucket = read.bucket
+        }
+        record.addCompute()
+        return record
+    }
+
+    /// The app's state (`active`, `inactive`, `background`), or nil in the keyboard, which runs
+    /// while it is on screen. From iOS 27 an app in the background reaches the Neural Engine only
+    /// with the Background Inference entitlement. `sharedApplication` is looked up by name, since
+    /// this file is built into the keyboard too, where `UIApplication.shared` isn't available.
+    static func applicationState() async -> String? {
+        guard !isKeyboard else { return nil }
+        return await MainActor.run {
+            let shared = NSSelectorFromString("sharedApplication")
+            guard UIApplication.responds(to: shared),
+                  let app = UIApplication.perform(shared)?.takeUnretainedValue() as? UIApplication else { return nil }
+            return switch app.applicationState {
+            case .active: "active"
+            case .inactive: "inactive"
+            case .background: "background"
+            @unknown default: "unknown"
+            }
         }
     }
 
@@ -161,8 +207,31 @@ nonisolated enum ForkSenseVoice {
     private static let log = Logger(subsystem: "anomaly.hex.mobile", category: "fork-sensevoice")
 
     static func note(_ record: Record) {
-        log.notice("sensevoice \(record.event, privacy: .public) \(record.detail, privacy: .public) language=\(record.language ?? "", privacy: .public) audio=\(record.audio ?? 0, privacy: .public) seconds=\(record.seconds ?? 0, privacy: .public) memory=\(record.memory ?? 0, privacy: .public)")
+        log.notice("sensevoice \(record.event, privacy: .public) \(record.detail, privacy: .public) language=\(record.language ?? "", privacy: .public) audio=\(record.audio ?? 0, privacy: .public) seconds=\(record.seconds ?? 0, privacy: .public) memory=\(record.memory ?? 0, privacy: .public) state=\(record.state ?? "", privacy: .public) error=\(record.error?.map(\.description).joined(separator: " <- ") ?? "", privacy: .public)")
         Record.append(record)
+    }
+
+    /// One error of a chain the log keeps, outermost first.
+    struct ErrorLink: Codable, Equatable, Sendable {
+        var domain: String
+        var code: Int
+        var description: String
+
+        static let deepest = 5
+        static let longestDescription = 200
+
+        /// `error` and the errors under it (`NSUnderlyingErrorKey`, or the first of
+        /// `NSMultipleUnderlyingErrorsKey`), at most `deepest`, each description cut to
+        /// `longestDescription` characters.
+        static func chain(_ error: any Error) -> [ErrorLink] {
+            var links: [ErrorLink] = []
+            var next: NSError? = error as NSError
+            while let error = next, links.count < deepest {
+                links.append(ErrorLink(domain: error.domain, code: error.code, description: String(error.localizedDescription.prefix(longestDescription))))
+                next = error.userInfo[NSUnderlyingErrorKey] as? NSError ?? (error.userInfo[NSMultipleUnderlyingErrorsKey] as? [NSError])?.first
+            }
+            return links
+        }
     }
 
     /// One SenseVoice decision, the newest `limit` kept in the App Group's
@@ -187,6 +256,22 @@ nonisolated enum ForkSenseVoice {
         var memory: Double?
         var at = Date()
         var process = ForkSenseVoice.isKeyboard ? "keyboard" : "app"
+        /// The app's state then (`ForkSenseVoice.applicationState`), for dictations and loads; none in the keyboard.
+        var state: String?
+        /// For an error (`fallback` `error …`, `load-failed`): the error and the ones under it.
+        var error: [ErrorLink]?
+        /// For a read error: the piece that threw (`2/3`), its frames, and the encoder bucket they
+        /// were padded to; `language` is then the language it was read in, none for detected.
+        var piece: String?
+        var frames: Int?
+        var bucket: Int?
+        /// For an error or a load (`addCompute`): the encoder's compute units, the devices Core ML
+        /// lists, the Neural Engine memory the process held in MB (attributed to it from iOS 27; 0
+        /// before, or with the model off the Neural Engine), and the OS version.
+        var units: String?
+        var devices: String?
+        var neural: Double?
+        var os: String?
 
         static let limit = 50
 
@@ -197,6 +282,27 @@ nonisolated enum ForkSenseVoice {
             self.audio = audio.map { ($0 * 100).rounded() / 100 }
             self.seconds = seconds.map { ($0 * 100).rounded() / 100 }
             self.memory = memory.map { $0.rounded() }
+        }
+
+        mutating func addCompute() {
+            units = switch ForkSenseVoiceEngine.computeUnits {
+            case .cpuOnly: "cpuOnly"
+            case .cpuAndGPU: "cpuAndGPU"
+            case .all: "all"
+            case .cpuAndNeuralEngine: "cpuAndNeuralEngine"
+            @unknown default: "\(ForkSenseVoiceEngine.computeUnits.rawValue)"
+            }
+            devices = MLModel.availableComputeDevices.map { device in
+                switch device {
+                case .cpu: "cpu"
+                case .gpu: "gpu"
+                case .neuralEngine(let engine): "neuralEngine(\(engine.totalCoreCount))"
+                @unknown default: "unknown"
+                }
+            }.joined(separator: " ")
+            neural = (Double(ForkSenseVoiceBudget.neuralEngineMemory()) / 1_048_576).rounded()
+            let version = ProcessInfo.processInfo.operatingSystemVersion
+            os = "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)"
         }
 
         static var url: URL? {
@@ -297,13 +403,20 @@ actor ForkSenseVoiceLoader {
         if let failed { throw failed }
         let task = loading ?? Task.detached(priority: .userInitiated) {
             let started = ContinuousClock.now
+            func finish(_ record: ForkSenseVoice.Record, error: (any Error)? = nil) async {
+                var record = record
+                record.error = error.map(ForkSenseVoice.ErrorLink.chain)
+                record.addCompute()
+                record.state = await ForkSenseVoice.applicationState()
+                ForkSenseVoice.note(record)
+            }
             do {
                 let engine = try ForkSenseVoiceEngine(directory: ForkSenseVoice.directory)
-                ForkSenseVoice.note(ForkSenseVoice.Record(event: "loaded", detail: ForkSenseVoice.engineName, seconds: (ContinuousClock.now - started) / .seconds(1)))
+                await finish(ForkSenseVoice.Record(event: "loaded", detail: ForkSenseVoice.engineName, seconds: (ContinuousClock.now - started) / .seconds(1)))
                 return engine
             } catch {
                 let ns = error as NSError
-                ForkSenseVoice.note(ForkSenseVoice.Record(event: "load-failed", detail: "\(ns.domain) \(ns.code)", seconds: (ContinuousClock.now - started) / .seconds(1)))
+                await finish(ForkSenseVoice.Record(event: "load-failed", detail: "\(ns.domain) \(ns.code)", seconds: (ContinuousClock.now - started) / .seconds(1)), error: error)
                 throw error
             }
         }

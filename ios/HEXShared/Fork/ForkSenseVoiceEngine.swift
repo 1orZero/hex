@@ -24,6 +24,8 @@ actor ForkSenseVoiceEngine {
     static let languageQueries: [String: Int32] = ["zh": 3, "en": 4, "yue": 7, "ja": 11, "ko": 12]
     /// SentencePiece tokens, the logits' last dimension.
     static let vocabularySize = 25_055
+    /// Where the encoder runs: the fp16 encoder reads NaN off the Neural Engine (the model's card).
+    static let computeUnits = MLComputeUnits.cpuAndNeuralEngine
     private let encoder: MLModel
     private let vocabulary: [Int: String]
     /// One logits array per encoder bucket, reused, in an IOSurface the Neural Engine writes
@@ -35,7 +37,7 @@ actor ForkSenseVoiceEngine {
     /// model isn't loaded (`ForkSenseVoiceFeatures` says why).
     init(directory: URL) throws {
         let configuration = MLModelConfiguration()
-        configuration.computeUnits = .cpuAndNeuralEngine
+        configuration.computeUnits = Self.computeUnits
         encoder = try MLModel(contentsOf: directory.appendingPathComponent(ModelNames.SenseVoice.encoderFile), configuration: configuration)
         let tokens = try JSONDecoder().decode([String].self, from: Data(contentsOf: directory.appendingPathComponent(ModelNames.SenseVoice.vocabularyFile)))
         vocabulary = Dictionary(uniqueKeysWithValues: tokens.enumerated().map { ($0.offset, $0.element) })
@@ -44,14 +46,32 @@ actor ForkSenseVoiceEngine {
     /// Audio shorter than this (0.2 s) is padded with silence to it.
     static let shortestRead = 3_200
 
+    /// A read that threw, with where it was: `piece` of `pieces` (from 1), its frames and the
+    /// encoder bucket they were padded to, and the language it was read in (nil: detected).
+    struct ReadFailure: Error {
+        let piece: Int
+        let pieces: Int
+        let frames: Int
+        let bucket: Int
+        let language: String?
+        let underlying: any Error
+    }
+
     /// Reads 16 kHz mono samples in [-1, 1], at most `ForkSenseVoiceSegments.longestPiece`, in
-    /// `language` (`languageQueries`), or in the language SenseVoice detects when nil.
-    func read(_ samples: [Float], language: String? = nil) throws -> Reading {
+    /// `language` (`languageQueries`), or in the language SenseVoice detects when nil. Throws a
+    /// `ReadFailure` naming `piece` of `pieces`.
+    func read(_ samples: [Float], language: String? = nil, piece: Int = 1, of pieces: Int = 1) throws -> Reading {
         // Core ML's arrays are autoreleased: a keyboard reading every 2 s would hold each one.
         try autoreleasepool {
             let features = ForkSenseVoiceFeatures.rows(samples + [Float](repeating: 0, count: max(0, Self.shortestRead - samples.count)))
-            let (logits, frames) = try encode(features.values, rows: features.count, language: language.flatMap { Self.languageQueries[$0] } ?? Self.autoLanguage)
-            return Self.reading(from: decodeCtcTokenIds(Self.greedy(logits, frames: frames), vocabulary: vocabulary))
+            let frames = min(features.count, SenseVoiceConfig.maxFrames)
+            let bucket = SenseVoiceConfig.pickBucket(forFrames: frames)
+            do {
+                let logits = try encode(features.values, frames: frames, bucket: bucket, language: language.flatMap { Self.languageQueries[$0] } ?? Self.autoLanguage)
+                return Self.reading(from: decodeCtcTokenIds(Self.greedy(logits, frames: SenseVoiceConfig.numQueryTokens + frames), vocabulary: vocabulary))
+            } catch {
+                throw ReadFailure(piece: piece, pieces: pieces, frames: frames, bucket: bucket, language: language, underlying: error)
+            }
         }
     }
 
@@ -61,14 +81,14 @@ actor ForkSenseVoiceEngine {
     /// short piece full of English words often reads as English.
     func readWhole(_ samples: [Float], dictationLanguage: String?, longestPiece: TimeInterval = ForkSenseVoiceSegments.longestPiece) throws -> Reading {
         let ranges = ForkSenseVoiceSegments.pieces(count: samples.count, samples: samples, longest: longestPiece)
-        var readings = try ranges.map { try read(Array(samples[$0])) }
+        var readings = try ranges.enumerated().map { try read(Array(samples[$1]), piece: $0 + 1, of: ranges.count) }
         var heard: [String: Int] = [:]
         for (range, reading) in zip(ranges, readings) where !reading.language.isEmpty {
             heard[reading.language, default: 0] += range.count
         }
         let language = heard.max { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }?.key ?? ""
         for index in readings.indices where !language.isEmpty && !readings[index].language.isEmpty && readings[index].language != language {
-            readings[index] = try read(Array(samples[ranges[index]]), language: language)
+            readings[index] = try read(Array(samples[ranges[index]]), language: language, piece: index + 1, of: ranges.count)
         }
         let text = readings.reduce("") { text, reading in
             ForkSenseVoiceSegments.joined(text, ForkSenseVoiceText.written(reading.text, language: language, dictationLanguage: dictationLanguage))
@@ -84,11 +104,9 @@ actor ForkSenseVoiceEngine {
         return Reading(text: text.contains { $0.isLetter || $0.isNumber } ? text : "", language: language == "nospeech" ? "" : language)
     }
 
-    /// The CTC logits and how many of their frames hold audio, the 4 query frames first.
-    private func encode(_ features: [Float], rows: Int, language: Int32) throws -> (MLMultiArray, Int) {
+    /// The CTC logits of `frames` padded to `bucket`, the 4 query frames first.
+    private func encode(_ features: [Float], frames: Int, bucket: Int, language: Int32) throws -> MLMultiArray {
         let width = ForkSenseVoiceFeatures.width
-        let frames = min(rows, SenseVoiceConfig.maxFrames)
-        let bucket = SenseVoiceConfig.pickBucket(forFrames: frames)
         let speech = try MLMultiArray(shape: [1, bucket as NSNumber, width as NSNumber], dataType: .float32)
         let target = speech.dataPointer.assumingMemoryBound(to: Float32.self)
         target.initialize(repeating: 0, count: bucket * width)
@@ -112,7 +130,7 @@ actor ForkSenseVoiceEngine {
         guard let logits = output.featureValue(for: "ctc_logits")?.multiArrayValue else {
             throw ASRError.processingFailed("SenseVoice encoder produced no ctc_logits")
         }
-        return (logits, SenseVoiceConfig.numQueryTokens + frames)
+        return logits
     }
 
     private static func logitsBuffer(rows: Int) -> MLMultiArray? {

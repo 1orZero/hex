@@ -364,7 +364,7 @@ English apart itself, so three-language dictation's readings don't run unless it
   and SenseVoice, or Apple with the fallback's reason: Not enough memory, Model loading, Model not loaded,
   Load failed, Recording too long, Heard as English, Too few words, No words heard, or Error. Never what
   was said. Other records (`skipped`, `live`, `loaded`, `load-failed`, `released`, `apple`, `keyboard`, downloads)
-  aren't listed. The log is read as the card appears and as Hex returns to the foreground. A log over 64 KB,
+  aren't listed. The log is read as the card appears and as Hex returns to the foreground. A log over 256 KB (more than 50 records take, even with the longest error chains),
   or one that doesn't decode, shows "No dictations yet", as an empty one does; the next dictation keeps the
   newest 50 records of a bigger log and starts an undecodable one over (`Record.append`).
 - Live words (keyboard only; the app shows none): every 2 s of audio the recording after its last settled
@@ -421,8 +421,15 @@ English apart itself, so three-language dictation's readings don't run unless it
   (`not-prepared`: the app prepared its Apple Speech engine without Apple's model), `keyboard`
   (why the keyboard didn't load it as it opened, once in a row per reason: `too-small` with the limit,
   `shortOfMemory` with what was free, `noNeuralEngine`), `downloaded`, and `download-failed`, with the
-  process and, where they apply, the detected language, audio and wall seconds, and peak footprint. Never
-  what was said.
+  process and, where they apply, the detected language, audio and wall seconds, and peak footprint. The app's
+  dictations and loads add `state`, the app's `UIApplication` state then (`active`, `inactive`, `background`).
+  Errors (`fallback` `error …`, `load-failed`) add `error`: the error and the ones under it
+  (`NSUnderlyingErrorKey`, else the first of `NSMultipleUnderlyingErrorsKey`), each with its domain, code,
+  and description, at most 5, each description cut to 200 characters (`ForkSenseVoice.ErrorLink`). A read
+  error adds the `piece` that threw (`2/3`), its `frames`, the encoder `bucket` they were padded to, and as
+  `language` the language it was read in (none: detected). Errors and loads add `units` (the encoder's
+  compute units), `devices` (what Core ML lists), `neural` (the Neural Engine memory the process held, in
+  MB; the process's from iOS 27, 0 before), and `os`. Never what was said.
 - Unverified on an iPhone: per-round time, the Neural Engine path, the keyboard's memory, and the first
   load's time were measured on a Mac and in the simulator only (DER-187).
 
