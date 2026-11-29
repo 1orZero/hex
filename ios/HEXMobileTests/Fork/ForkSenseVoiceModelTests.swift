@@ -62,6 +62,63 @@ final class ForkSenseVoiceModelTests: XCTestCase {
         XCTAssertFalse(whole.text.isEmpty)
     }
 
+    func testEnglishRecordingUsesSenseVoice() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        let model = environment["HEX_SENSEVOICE_MODEL"]
+        let audio = environment["HEX_SENSEVOICE_ENGLISH_AUDIO"]
+        let files = FileManager.default
+        if let model {
+            var isDirectory: ObjCBool = false
+            guard files.fileExists(atPath: model, isDirectory: &isDirectory), isDirectory.boolValue else {
+                XCTFail("HEX_SENSEVOICE_MODEL must point to a model directory")
+                return
+            }
+        }
+        if let audio {
+            var isDirectory: ObjCBool = false
+            guard files.fileExists(atPath: audio, isDirectory: &isDirectory), !isDirectory.boolValue,
+                  files.isReadableFile(atPath: audio) else {
+                XCTFail("HEX_SENSEVOICE_ENGLISH_AUDIO must point to a readable recording")
+                return
+            }
+        }
+        guard let model, let audio else {
+            throw XCTSkip("Set TEST_RUNNER_HEX_SENSEVOICE_MODEL and TEST_RUNNER_HEX_SENSEVOICE_ENGLISH_AUDIO")
+        }
+
+        let directory = ForkSenseVoice.directory
+        guard !files.fileExists(atPath: directory.path) else {
+            XCTFail("SenseVoice must not already be installed in the test simulator")
+            return
+        }
+        SpeechModelStore.prepareRoot()
+        let staging = SpeechModelStore.root.appendingPathComponent("qa-sensevoice-\(UUID().uuidString)", isDirectory: true)
+        try files.createDirectory(at: staging, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: staging) }
+        let stagedModel = staging.appendingPathComponent(directory.lastPathComponent, isDirectory: true)
+        try files.copyItem(at: URL(fileURLWithPath: model, isDirectory: true), to: stagedModel)
+        try files.moveItem(at: stagedModel, to: directory)
+        let wasEnabled = ForkSenseVoice.isEnabled
+        addTeardownBlock {
+            ForkSenseVoice.isEnabled = wasEnabled
+            _ = await ForkSenseVoiceLoader.shared.release()
+            try FileManager.default.removeItem(at: directory)
+        }
+        SpeechModelStore.markComplete(directory)
+        ForkSenseVoice.isEnabled = true
+
+        let engine = try await ForkSenseVoiceLoader.shared.engine()
+        let url = URL(fileURLWithPath: audio)
+        let language = "zh-TW"
+        let samples = try AudioConverter(sampleRate: Double(ForkSenseVoiceEngine.sampleRate)).resampleAudioFile(url)
+        let reading = try await engine.readWhole(samples, dictationLanguage: language)
+        XCTAssertEqual(reading.language, "en")
+        XCTAssertFalse(reading.text.isEmpty)
+        let text = await ForkSenseVoice.transcribe(url, dictationLanguage: language)
+        XCTAssertNotNil(text as Any?, "SenseVoice must accept the English model reading")
+        XCTAssertTrue(text == reading.text, "The final text must match the model reading")
+    }
+
     private func features(_ model: MLModel, _ samples: [Float]) throws -> [Float] {
         let waveform = try MLMultiArray(shape: [1, samples.count as NSNumber], dataType: .float32)
         let pointer = waveform.dataPointer.assumingMemoryBound(to: Float32.self)

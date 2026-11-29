@@ -44,6 +44,14 @@ final class ForkSenseVoiceTests: XCTestCase {
         XCTAssertFalse(ForkSenseVoiceText.usesHongKong(language: "en", dictationLanguage: nil))
     }
 
+    func testEnglishTextIsUnchangedInTaiwanAndHongKong() {
+        let text = "Hey, QA! Don't rename myAPI v2.0."
+        for language in ["zh-TW", "zh-HK"] {
+            let written = ForkSenseVoiceText.written(text, language: "en", dictationLanguage: language)
+            XCTAssertTrue(written == text, "English text must stay unchanged for \(language)")
+        }
+    }
+
     func testTheReadingKeepsTheDetectedLanguageAndDropsEveryTag() {
         XCTAssertEqual(
             ForkSenseVoiceEngine.reading(from: "<|yue|><|NEUTRAL|><|Speech|><|withitn|>我系香港人。"),
@@ -220,20 +228,20 @@ final class ForkSenseVoiceTests: XCTestCase {
         XCTAssertEqual(reason(footprint: 100 * megabyte, available: 77 * megabyte, .notLoaded), "memory", "the app's load needs 92 MB left too")
     }
 
-    func testTooLittleTextForTheRecordingGoesToApplesPath() {
-        XCTAssertEqual(ForkSenseVoice.textReason("", language: "", audio: 2), "empty")
-        XCTAssertEqual(ForkSenseVoice.textReason("tix.", language: "yue", audio: 4), "sparse")
-        XCTAssertEqual(ForkSenseVoice.textReason("好。", language: "zh", audio: 3), "sparse")
-        XCTAssertNil(ForkSenseVoice.textReason("好。", language: "zh", audio: 2.9), "a short recording keeps a word or two")
-        XCTAssertNil(ForkSenseVoice.textReason("好的嗎", language: "yue", audio: 3))
-        XCTAssertNil(ForkSenseVoice.textReason("今天天氣很好。", language: "zh", audio: 4))
-        XCTAssertNil(ForkSenseVoice.textReason("3點10點", language: "zh", audio: 4), "digits count")
+    func testAnyLetterOrNumberKeepsTheSenseVoiceReading() {
+        let readings = [
+            "Instled John package scene soon.", "tix.", "好。", "3", "はい", "네",
+            "好的嗎", "今天天氣很好。", "3點10點", "我要 check 一下 email。",
+        ]
+        for (index, text) in readings.enumerated() {
+            XCTAssertNil(ForkSenseVoice.textReason(text), "reading \(index)")
+        }
     }
 
-    func testARecordingHeardAsEnglishGoesToApplesPath() {
-        XCTAssertEqual(ForkSenseVoice.textReason("Instled John package scene soon.", language: "en", audio: 4), "english")
-        XCTAssertNil(ForkSenseVoice.textReason("我要 check 一下 email。", language: "zh", audio: 3))
-        XCTAssertEqual(ForkSenseVoice.textReason(".", language: "en", audio: 1), "empty")
+    func testAReadingWithNoLettersOrNumbersGoesToApplesPath() {
+        for text in ["", " \t\n", ".", "。"] {
+            XCTAssertEqual(ForkSenseVoice.textReason(text), "empty")
+        }
     }
 
     // MARK: - Helpers
