@@ -41,6 +41,7 @@ whoever resolves a tag merge knows what to keep.
 | `ios/HEXKeyboard/KeyboardParakeet.swift` | `var holdsModel: Bool { loaded != nil || loadTask != nil }` after `private var lastNote = ""` (1 line) | SenseVoice doesn't load in a keyboard process that holds or is loading Parakeet, which stays loaded when its plan changes. |
 | `ios/HEXMobile/Settings/ExperimentsSettingsPage.swift` | `dictationSection`: `ForkSenseVoiceSettingsCard()` and a blank line after the Dictation card (2 lines) | Labs › SenseVoice（中文）: the switch, the model's download with its progress, and Remove model. |
 | `ios/HEXMobile/DictationController+WarmDefault.swift` | `showsKeepMicWarm`: ` || ForkSenseVoice.isEnabled` at the end of its expression (1 line) | While Labs › SenseVoice（中文） is on, Settings › Dictation › Keep mic warm always shows, where upstream hides it at Off because the keyboard dictates by itself, so a warm session can hand the keyboard's dictations to the app's SenseVoice. |
+| `ios/HEXMobile/HEXMobile.entitlements` | `com.apple.developer.background-tasks.continued-processing.inference` set to `<true/>` after the `com.apple.security.application-groups` array (2 lines) | Background Inference: from iOS 27 an app in the background reaches the Neural Engine only with this entitlement, and Keep mic warm's dictations are read by the app's SenseVoice while Hex is in the background. The daily build's automatic signing (`-allowProvisioningUpdates`) adds the capability to the fork's App ID; Xcode offers it to Developer Program teams, without a request to Apple. |
 
 ## Fork-only files
 
@@ -336,6 +337,14 @@ English apart itself, so three-language dictation's readings don't run unless it
   Hex Keyboard shortcut warms it again. A pick stays: `keyboardDictatesItself` only picks the default while nothing
   is stored, and `reviewWarmDurationForKeyboardDictation` runs once, as Hex first launches with it on iOS 26, so a
   duration picked after that launch stays.
+- In the background (iOS 27): the system lets an app use the Neural Engine while it's in the background
+  only with the Background Inference entitlement (`com.apple.developer.background-tasks.continued-processing.inference`;
+  iOS 27 release notes, 179282606), with or without a `BGContinuedProcessingTask`, and the app carries it
+  (`HEXMobile.entitlements`). Keep mic warm's dictations are read while Hex is in the background; without
+  the entitlement every one of them falls back (`error com.apple.CoreML 0`, as on Derek888 under iOS 27.2.1
+  on 2026-11-29). The keyboard reads while it's on screen and doesn't need it. Not reproduced off an
+  iPhone: on macOS 27.2 a harness app read on the Neural Engine hidden, as an accessory, and with no Dock
+  icon, and the simulator has no Neural Engine.
 - Memory (`ForkSenseVoiceBudget`), in `KeyboardParakeetBudget`'s terms: SenseVoice keeps 60 MB of
   footprint once it has read (measured on a Mac: 28 MB from the load, which Core ML keeps even after the
   engine goes, and 20 MB of logits for the 128- and 256-frame buckets; 48–59 MB after 2 to 120 reads), so
@@ -364,7 +373,7 @@ English apart itself, so three-language dictation's readings don't run unless it
   and SenseVoice, or Apple with the fallback's reason: Not enough memory, Model loading, Model not loaded,
   Load failed, Recording too long, Heard as English, Too few words, No words heard, or Error. Never what
   was said. Other records (`skipped`, `live`, `loaded`, `load-failed`, `released`, `apple`, `keyboard`, downloads)
-  aren't listed. The log is read as the card appears and as Hex returns to the foreground. A log over 64 KB,
+  aren't listed. The log is read as the card appears and as Hex returns to the foreground. A log over 256 KB (more than 50 records take, even with the longest error chains),
   or one that doesn't decode, shows "No dictations yet", as an empty one does; the next dictation keeps the
   newest 50 records of a bigger log and starts an undecodable one over (`Record.append`).
 - Live words (keyboard only; the app shows none): every 2 s of audio the recording after its last settled
@@ -421,8 +430,15 @@ English apart itself, so three-language dictation's readings don't run unless it
   (`not-prepared`: the app prepared its Apple Speech engine without Apple's model), `keyboard`
   (why the keyboard didn't load it as it opened, once in a row per reason: `too-small` with the limit,
   `shortOfMemory` with what was free, `noNeuralEngine`), `downloaded`, and `download-failed`, with the
-  process and, where they apply, the detected language, audio and wall seconds, and peak footprint. Never
-  what was said.
+  process and, where they apply, the detected language, audio and wall seconds, and peak footprint. The app's
+  dictations and loads add `state`, the app's `UIApplication` state then (`active`, `inactive`, `background`).
+  Errors (`fallback` `error …`, `load-failed`) add `error`: the error and the ones under it
+  (`NSUnderlyingErrorKey`, else the first of `NSMultipleUnderlyingErrorsKey`), each with its domain, code,
+  and description, at most 5, each description cut to 200 characters (`ForkSenseVoice.ErrorLink`). A read
+  error adds the `piece` that threw (`2/3`), its `frames`, the encoder `bucket` they were padded to, and as
+  `language` the language it was read in (none: detected). Errors and loads add `units` (the encoder's
+  compute units), `devices` (what Core ML lists), `neural` (the Neural Engine memory the process held, in
+  MB; the process's from iOS 27, 0 before), and `os`. Never what was said.
 - Unverified on an iPhone: per-round time, the Neural Engine path, the keyboard's memory, and the first
   load's time were measured on a Mac and in the simulator only (DER-187).
 
