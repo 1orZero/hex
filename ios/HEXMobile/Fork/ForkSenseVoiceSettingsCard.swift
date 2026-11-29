@@ -179,12 +179,18 @@ final class ForkSenseVoiceDownload {
     private(set) var fraction: Double?
     private(set) var failed = false
     private let loader: ForkSenseVoiceLoader
+    private let prewarm: (ForkSenseVoiceLoader) -> Void
     private let transfer: Transfer
     private var task: Task<Void, Never>?
     private var generation = 0
 
-    init(loader: ForkSenseVoiceLoader = .shared, transfer: @escaping Transfer = ForkSenseVoiceDownload.transferModel) {
+    init(
+        loader: ForkSenseVoiceLoader = .shared,
+        prewarm: @escaping (ForkSenseVoiceLoader) -> Void = { ForkSenseVoice.prewarm(loader: $0) },
+        transfer: @escaping Transfer = ForkSenseVoiceDownload.transferModel
+    ) {
         self.loader = loader
+        self.prewarm = prewarm
         self.transfer = transfer
     }
 
@@ -205,7 +211,10 @@ final class ForkSenseVoiceDownload {
             }
             guard ForkSenseVoice.isEnabled else { return }
             failed = false
-            guard !ForkSenseVoice.isInstalled else { return }
+            if ForkSenseVoice.isInstalled {
+                prewarm(loader)
+                return
+            }
             fraction = 0
             await loader.beginFileChange()
             var completed = false
@@ -245,7 +254,7 @@ final class ForkSenseVoiceDownload {
             }
             await loader.endFileChange()
             if completed, generation == current, !Task.isCancelled, ForkSenseVoice.isEnabled {
-                ForkSenseVoice.prewarm(loader: loader)
+                prewarm(loader)
             }
         }
         task = next

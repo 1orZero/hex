@@ -186,10 +186,14 @@ nonisolated enum ForkSenseVoice {
     /// SenseVoice would read the dictation and the app has room (`ForkSenseVoiceBudget.allowsLoad`).
     /// Not while Dropline is selected: it writes the dictation first (as in `KeyboardParakeet.warmUp`),
     /// and a local fallback starts the load itself (`transcribe`).
-    static func prewarm(loader: ForkSenseVoiceLoader = .shared) {
+    static func prewarm(
+        loader: ForkSenseVoiceLoader = .shared,
+        language: @autoclosure () -> String? = dictationLanguage,
+        available: @autoclosure () -> Int = Int(os_proc_available_memory())
+    ) {
         guard isEnabled, !ForkDroplineSettings().isSelected,
-              skipReason(enabled: true, installed: isInstalled, language: dictationLanguage) == nil,
-              ForkSenseVoiceBudget.allowsLoad(footprint: ForkSenseVoiceBudget.footprint(), available: Int(os_proc_available_memory())) else { return }
+              skipReason(enabled: true, installed: isInstalled, language: language()) == nil,
+              ForkSenseVoiceBudget.allowsLoad(footprint: ForkSenseVoiceBudget.footprint(), available: available()) else { return }
         loader.load()
     }
 

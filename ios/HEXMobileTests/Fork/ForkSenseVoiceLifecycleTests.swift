@@ -13,13 +13,12 @@ final class ForkSenseVoiceLifecycleTests: XCTestCase {
         defer { gate.continuation.finish() }
         let attempts = OSAllocatedUnfairLock(initialState: 0)
         let transfers = OSAllocatedUnfairLock(initialState: 0)
-        let before = try records().count
         let loader = ForkSenseVoiceLoader(buildEngine: { directory in
             attempts.withLock { $0 += 1 }
             engineStarted.fulfill()
             return try ForkSenseVoiceEngine(directory: directory)
         })
-        let download = ForkSenseVoiceDownload(loader: loader) { _ in
+        let download = ForkSenseVoiceDownload(loader: loader, prewarm: Self.prewarm) { _ in
             let count = transfers.withLock { $0 += 1; return $0 }
             if count == 1 {
                 downloadStarted.fulfill()
@@ -34,7 +33,7 @@ final class ForkSenseVoiceLifecycleTests: XCTestCase {
         XCTAssertTrue(admitted)
         await assertNotLoaded(loader)
         XCTAssertEqual(attempts.withLock { $0 }, 0)
-        let during = try records().dropFirst(before)
+        let during = try records()
         XCTAssertFalse(during.contains { $0.event == "load-failed" })
         XCTAssertEqual(during.filter { $0.event == "download-started" }.map(\.detail), ["labs-appear missing=vocab.json"])
 
@@ -47,12 +46,12 @@ final class ForkSenseVoiceLifecycleTests: XCTestCase {
         try fixture.removeEncoderCopy()
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.encoderCopy.path))
 
-        let after = try records().dropFirst(before).filter { $0.event == "downloaded" }.count
+        let after = try records().filter { $0.event == "downloaded" }.count
         XCTAssertEqual(after, 1)
         await download.start(source: .labsAppear).value
         await download.start(source: .toggleOn).value
         XCTAssertEqual(transfers.withLock { $0 }, 1)
-        let events = try records().dropFirst(before)
+        let events = try records()
         XCTAssertEqual(events.filter { $0.event == "download-started" }.count, 1)
         XCTAssertEqual(events.filter { $0.event == "downloaded" }.count, after)
         let ready = await loader.current()
@@ -66,7 +65,6 @@ final class ForkSenseVoiceLifecycleTests: XCTestCase {
         defer { gate.continuation.finish() }
         let attempts = OSAllocatedUnfairLock(initialState: 0)
         let vocabularyOpened = OSAllocatedUnfairLock(initialState: false)
-        let before = try records().count
         let loader = ForkSenseVoiceLoader(buildEngine: { directory in
             let count = attempts.withLock { $0 += 1; return $0 }
             if count == 1 {
@@ -112,7 +110,7 @@ final class ForkSenseVoiceLifecycleTests: XCTestCase {
         }
         XCTAssertTrue(vocabularyOpened.withLock { $0 })
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.directory.path))
-        let events = try records().dropFirst(before)
+        let events = try records()
         XCTAssertEqual(events.filter { $0.event == "removed" }.map(\.detail), ["explicit"])
         let ready = await loader.current()
         XCTAssertNil(ready)
@@ -133,17 +131,22 @@ final class ForkSenseVoiceLifecycleTests: XCTestCase {
             for await _ in gate.stream {}
             return try ForkSenseVoiceEngine(directory: directory)
         }, now: { tick.withLock { $0 } })
+        let installedTransfers = OSAllocatedUnfairLock(initialState: 0)
+        let installed = ForkSenseVoiceDownload(loader: loader, prewarm: Self.prewarm) { _ in
+            installedTransfers.withLock { $0 += 1 }
+        }
 
         await assertCocoa260(loader)
         tick.withLock { $0 = $0.advanced(by: .seconds(29)) }
         XCTAssertEqual(loader.loadState, .failed)
+        await installed.start(source: .labsAppear).value
         await assertCocoa260(loader)
         XCTAssertEqual(attempts.withLock { $0 }, 1)
         tick.withLock { $0 = $0.advanced(by: .seconds(1)) }
         XCTAssertEqual(loader.loadState, .notLoaded)
         XCTAssertEqual(attempts.withLock { $0 }, 1)
         XCTAssertEqual(ForkSenseVoice.fallbackReason(audio: 1, footprint: 0, available: 0, model: loader.loadState, loadsHere: true), "loading")
-        ForkSenseVoice.prewarm(loader: loader)
+        await installed.start(source: .toggleOn).value
         await waitFor(retryStarted)
         do {
             let first = Task { try await loader.engine() }
@@ -154,6 +157,8 @@ final class ForkSenseVoiceLifecycleTests: XCTestCase {
         }
         XCTAssertEqual(attempts.withLock { $0 }, 2)
         XCTAssertEqual(loader.loadState, .loaded)
+        XCTAssertEqual(installedTransfers.withLock { $0 }, 0)
+        XCTAssertFalse(try records().contains { $0.event == "download-started" || $0.event == "downloaded" })
 
         _ = await loader.release()
         try FileManager.default.removeItem(at: fixture.vocabulary)
@@ -167,22 +172,25 @@ final class ForkSenseVoiceLifecycleTests: XCTestCase {
             prewarmed.fulfill()
             return try ForkSenseVoiceEngine(directory: directory)
         }, now: { repairTick })
-        let download = ForkSenseVoiceDownload(loader: repaired) { _ in
+        let download = ForkSenseVoiceDownload(loader: repaired, prewarm: Self.prewarm) { _ in
             repairTransfers.withLock { $0 += 1 }
             try fixture.restoreVocabulary()
         }
         await assertCocoa260(repaired)
         XCTAssertEqual(repaired.loadState, .failed)
-        let before = try records().count
         await download.start(source: .toggleOn).value
         await waitFor(prewarmed)
         _ = try await repaired.engine()
         XCTAssertEqual(repairTransfers.withLock { $0 }, 1)
         XCTAssertEqual(repairAttempts.withLock { $0 }, 2)
         XCTAssertEqual(repaired.loadState, .loaded)
-        let events = try records().dropFirst(before)
+        let events = try records()
         XCTAssertEqual(events.filter { $0.event == "download-started" }.map(\.detail), ["toggle-on missing=vocab.json"])
         XCTAssertEqual(events.filter { $0.event == "downloaded" }.count, 1)
+    }
+
+    private static func prewarm(_ loader: ForkSenseVoiceLoader) {
+        ForkSenseVoice.prewarm(loader: loader, language: "en-US", available: 0)
     }
 
     private func assertNotLoaded(_ loader: ForkSenseVoiceLoader, file: StaticString = #filePath, line: UInt = #line) async {
@@ -229,6 +237,10 @@ final class ForkSenseVoiceLifecycleTests: XCTestCase {
         let files = FileManager.default
         guard !files.fileExists(atPath: fixture.directory.path) else {
             throw XCTSkip("Use a clean QA simulator without an installed SenseVoice model")
+        }
+        let log = try XCTUnwrap(ForkSenseVoice.Record.url)
+        try ForkSenseVoice.Record.writes.sync {
+            if files.fileExists(atPath: log.path) { try files.removeItem(at: log) }
         }
         SpeechModelStore.prepareRoot()
         try files.createDirectory(at: fixture.directory, withIntermediateDirectories: false)

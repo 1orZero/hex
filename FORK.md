@@ -481,7 +481,8 @@ transcribe the recording again when SenseVoice returns text, regardless of the l
   on an iPhone), which made whole stretches read as "The." or nothing. The two agree within 2e-4 where the
   model is stable.
 - Model files (`ios/HEXMobile/Fork/ForkSenseVoiceSettingsCard.swift`): opening Labs with SenseVoice
-  enabled or turning it on checks the disk after any earlier download or removal. An installation
+  enabled or turning it on checks the disk after any earlier download or removal and can prewarm
+  an installed model after the load cooldown. An installation
   is complete when it has `.hex-complete`, `SenseVoicePreprocessor.mlmodelc`,
   `SenseVoiceSmall_int8.mlmodelc`, and `vocab.json`. If any are missing, FluidAudio resumes the int8
   download into `SpeechModels/sensevoice-small` in the App Group and skips files already present.
