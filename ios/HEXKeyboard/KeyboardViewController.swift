@@ -1216,7 +1216,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         let reason: KeyboardSelfDictation.Reason? = localDictation.isActive
             ? nil
-            : KeyboardSelfDictation().handoffReason(
+            : ForkKeyboardSenseVoice.warmRestartReason ?? KeyboardSelfDictation().handoffReason(
                 hasMemoryToStart: localDictation.hasMemoryToStart,
                 includeRecentHandoff: false
             )

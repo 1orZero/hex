@@ -42,6 +42,7 @@ whoever resolves a tag merge knows what to keep.
 | `ios/HEXMobile/Settings/ExperimentsSettingsPage.swift` | `dictationSection`: `ForkSenseVoiceSettingsCard()` and a blank line after the Dictation card (2 lines) | Labs › SenseVoice（中文）: the switch, the model's download with its progress, and Remove model. |
 | `ios/HEXMobile/DictationController+WarmDefault.swift` | `showsKeepMicWarm`: ` || ForkSenseVoice.isEnabled` at the end of its expression (1 line) | While Labs › SenseVoice（中文） is on, Settings › Dictation › Keep mic warm always shows, where upstream hides it at Off because the keyboard dictates by itself, so a warm session can hand the keyboard's dictations to the app's SenseVoice. |
 | `ios/HEXMobile/HEXMobile.entitlements` | `com.apple.developer.background-tasks.continued-processing.inference` set to `<true/>` after the `com.apple.security.application-groups` array (2 lines) | Background Inference: Apple's documentation says an app in the background needs this entitlement for any Neural Engine access from iOS 27, and Keep mic warm's dictations are read by the app's SenseVoice while Hex is in the background. Xcode offers the capability to Developer Program teams without a request to Apple, and a Release build with the daily build's signing (`-allowProvisioningUpdates`) signed with it on a Mac. Unverified on an iPhone (SenseVoice（中文） below). |
+| `ios/HEXKeyboard/KeyboardViewController.swift` | `syncLocalDictationAvailability(access:)`: `: KeyboardSelfDictation().handoffReason(` becomes `: ForkKeyboardSenseVoice.warmRestartReason ?? KeyboardSelfDictation().handoffReason(` (1 line) | While Labs › SenseVoice（中文） is on and Keep mic warm isn't Off, a keyboard that doesn't read with SenseVoice itself opens Hex from Dictate once the warm session is over (upstream's cold start), so Hex warms the mic again and records that dictation; nil keeps upstream's reason. |
 
 ## Fork-only files
 
@@ -331,12 +332,36 @@ English apart itself, so three-language dictation's readings don't run unless it
   while it is warm the keyboard's Dictate only sends start and stop, the app records, and SenseVoice reads the
   dictation in the app (`process` `app` in the log, App in Recent dictations) when the app dictates with Apple
   Speech and Dropline isn't selected. A dictation restarts the timer as it starts and as it finishes without an
-  error, and the timer doesn't run out while a dictation records or transcribes. When it runs out the session ends
-  and the keyboard's Dictate dictates in the keyboard again (Apple's speech recognition where SenseVoice can't load,
-  `fallback not-loaded`), without opening Hex; picking a duration again, Open Hex in a keyboard line, or the Warm
-  Hex Keyboard shortcut warms it again. A pick stays: `keyboardDictatesItself` only picks the default while nothing
-  is stored, and `reviewWarmDurationForKeyboardDictation` runs once, as Hex first launches with it on iOS 26, so a
-  duration picked after that launch stays.
+  error, and the timer doesn't run out while a dictation records or transcribes. When it runs out the session ends,
+  and the keyboard's next Dictate opens Hex to warm it again (below) unless the keyboard reads with SenseVoice
+  itself; picking a duration again, Open Hex in a keyboard line, or the Warm Hex Keyboard shortcut warms it too. A
+  pick stays: `keyboardDictatesItself` only picks the default while nothing is stored, and
+  `reviewWarmDurationForKeyboardDictation` runs once, as Hex first launches with it on iOS 26, so a duration picked
+  after that launch stays.
+- Warm again from Dictate (`ForkSenseVoiceWarmRestart`): once the warm session is over, while the lab is on, its
+  model is downloaded, the dictation language is one SenseVoice covers, Dropline isn't selected, and Keep mic warm
+  isn't Off (`KeyboardBridge.warmDuration`, as Settings shows it), a keyboard that doesn't read with SenseVoice itself
+  (its model neither loaded nor loading in that keyboard, which never loads it under a 149 MB limit, and no Parakeet
+  there) hands Dictate to Hex. `ForkKeyboardSenseVoice.warmRestartReason` gives `.openedHex` before upstream's
+  reason in `KeyboardViewController.syncLocalDictationAvailability`, so the route is `.opensHex(.openedHex)`, which
+  from iOS 26 shows no line and opens Hex with the cold start's link (`hex-dictation://keyboard/record` with the
+  keyboard's job and style, `KeyboardViewModel.dictateWhereUnavailable`), as Dictate did before iOS 26. Dictate, the
+  bar's Hex mark, and the full keyboard's Hex key (tap or hold) do so; Auto-start then starts nothing (it never opens
+  Hex), and the Hex key doesn't open the keyboard's capture at touch-down. Hex runs upstream's cold start unchanged
+  (`DictationController.handleKeyboardLaunch`): it warms the mic again for the picked duration and records the
+  dictation at once, if it is ready within 10 s of the link (`KeyboardLaunchRequest.handoffWindow`; later it warms
+  without recording, "Timed out"), and the app's SenseVoice reads it. You go back to the app with iOS's ◀ in the
+  status bar or a swipe along the home bar; Hex records in the background meanwhile, so what is said once Hex
+  records is kept, while words before that (the switch to Hex) are not. The keyboard shows the recording, its Done stops it, and the text goes into the field once
+  the keyboard is on screen there, within 30 s of the result, else Paste dictation offers it for 10 minutes. Later
+  dictations go through the warm session without leaving the app. While the session runs, its route comes first, so
+  this changes nothing then; with the lab off, Off, Dropline selected, or a keyboard that reads with SenseVoice itself,
+  the reason is nil and upstream's stands. As with any cold start, Hex records `keyboard.handedDictationToHex`, so
+  `keyboardDictatesItself` reads false for 7 days or until the keyboard finishes a dictation by itself, which changes
+  only Keep mic warm's default where nothing is stored, and the capture probe log (`keyboard-capture-probe.log`)
+  says "short of memory, Dictate says so with Open Hex" as the route changes, its line for `.openedHex`.
+- Unverified on an iPhone: that the keyboard opens Hex on iOS 27.2.1 (the same `ContainingAppOpener` as upstream's
+  Open Hex; seen in the iOS 27.2 simulator), and the time from Dictate to Hex recording there.
 - In the background (iOS 27): the iOS 27 release notes (179282606) say the system restricts background
   Neural Engine access as it does the GPU, and the Background Inference entitlement's documentation
   (`com.apple.developer.background-tasks.continued-processing.inference`) says the system requires it for
