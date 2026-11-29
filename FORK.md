@@ -41,6 +41,7 @@ whoever resolves a tag merge knows what to keep.
 | `ios/HEXKeyboard/KeyboardParakeet.swift` | `var holdsModel: Bool { loaded != nil || loadTask != nil }` after `private var lastNote = ""` (1 line) | SenseVoice doesn't load in a keyboard process that holds or is loading Parakeet, which stays loaded when its plan changes. |
 | `ios/HEXMobile/Settings/ExperimentsSettingsPage.swift` | `dictationSection`: `ForkSenseVoiceSettingsCard()` and a blank line after the Dictation card (2 lines) | Labs › SenseVoice（中文）: the switch, the model's download with its progress, and Remove model. |
 | `ios/HEXMobile/DictationController+WarmDefault.swift` | `showsKeepMicWarm`: ` || ForkSenseVoice.isEnabled` at the end of its expression (1 line) | While Labs › SenseVoice（中文） is on, Settings › Dictation › Keep mic warm always shows, where upstream hides it at Off because the keyboard dictates by itself, so a warm session can hand the keyboard's dictations to the app's SenseVoice. |
+| `ios/HEXMobile/HEXMobile.entitlements` | `com.apple.developer.background-tasks.continued-processing.inference` set to `<true/>` after the `com.apple.security.application-groups` array (2 lines) | Background Inference: from iOS 27 an app in the background reaches the Neural Engine only with this entitlement, and Keep mic warm's dictations are read by the app's SenseVoice while Hex is in the background. The daily build's automatic signing (`-allowProvisioningUpdates`) adds the capability to the fork's App ID; Xcode offers it to Developer Program teams, without a request to Apple. |
 
 ## Fork-only files
 
@@ -336,6 +337,14 @@ English apart itself, so three-language dictation's readings don't run unless it
   Hex Keyboard shortcut warms it again. A pick stays: `keyboardDictatesItself` only picks the default while nothing
   is stored, and `reviewWarmDurationForKeyboardDictation` runs once, as Hex first launches with it on iOS 26, so a
   duration picked after that launch stays.
+- In the background (iOS 27): the system lets an app use the Neural Engine while it's in the background
+  only with the Background Inference entitlement (`com.apple.developer.background-tasks.continued-processing.inference`;
+  iOS 27 release notes, 179282606), with or without a `BGContinuedProcessingTask`, and the app carries it
+  (`HEXMobile.entitlements`). Keep mic warm's dictations are read while Hex is in the background; without
+  the entitlement every one of them falls back (`error com.apple.CoreML 0`, as on Derek888 under iOS 27.2.1
+  on 2026-11-29). The keyboard reads while it's on screen and doesn't need it. Not reproduced off an
+  iPhone: on macOS 27.2 a harness app read on the Neural Engine hidden, as an accessory, and with no Dock
+  icon, and the simulator has no Neural Engine.
 - Memory (`ForkSenseVoiceBudget`), in `KeyboardParakeetBudget`'s terms: SenseVoice keeps 60 MB of
   footprint once it has read (measured on a Mac: 28 MB from the load, which Core ML keeps even after the
   engine goes, and 20 MB of logits for the 128- and 256-frame buckets; 48–59 MB after 2 to 120 reads), so

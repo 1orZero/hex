@@ -6,5 +6,7 @@
 	<array>
 		<string>group.anomaly.hex.mobile</string>
 	</array>
+	<key>com.apple.developer.background-tasks.continued-processing.inference</key>
+	<true/>
 </dict>
 </plist>
