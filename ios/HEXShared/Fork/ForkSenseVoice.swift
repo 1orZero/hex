@@ -117,7 +117,7 @@ nonisolated enum ForkSenseVoice {
                 loadsHere: !isKeyboard
             )
             if let reason {
-                if reason == "loading" { ForkSenseVoiceLoader.load() }
+                if reason == "loading" { ForkSenseVoiceLoader.shared.load() }
                 finish(Record(event: "fallback", detail: reason, audio: length, memory: peak.megabytes))
                 return nil
             }
@@ -186,11 +186,11 @@ nonisolated enum ForkSenseVoice {
     /// SenseVoice would read the dictation and the app has room (`ForkSenseVoiceBudget.allowsLoad`).
     /// Not while Dropline is selected: it writes the dictation first (as in `KeyboardParakeet.warmUp`),
     /// and a local fallback starts the load itself (`transcribe`).
-    static func prewarm() {
+    static func prewarm(loader: ForkSenseVoiceLoader = .shared) {
         guard isEnabled, !ForkDroplineSettings().isSelected,
               skipReason(enabled: true, installed: isInstalled, language: dictationLanguage) == nil,
               ForkSenseVoiceBudget.allowsLoad(footprint: ForkSenseVoiceBudget.footprint(), available: Int(os_proc_available_memory())) else { return }
-        ForkSenseVoiceLoader.load()
+        loader.load()
     }
 
     private static let log = Logger(subsystem: "anomaly.hex.mobile", category: "fork-sensevoice")
@@ -252,7 +252,8 @@ nonisolated enum ForkSenseVoice {
         /// `transcribed`, `fallback`, `skipped`, `live` (one keyboard dictation's live words),
         /// `loaded`, `load-failed`, or `released` (this process's model), `keyboard` (why the
         /// keyboard didn't load it as it opened), `warm-restart` (Dictate opened Hex to warm the mic
-        /// again, or why it didn't: `ForkSenseVoiceWarmRestart.Hold`), `downloaded`, or `download-failed`.
+        /// again, or why it didn't: `ForkSenseVoiceWarmRestart.Hold`), `download-started`, `downloaded`,
+        /// `download-failed`, or `removed`.
         var event: String
         /// The engine, why the dictation fell back or skipped SenseVoice, `not-loaded` for live words
         /// left to the keyboard's own while the model isn't loaded, why the keyboard didn't load or let
@@ -333,7 +334,7 @@ nonisolated enum ForkSenseVoice {
                 .appendingPathComponent("Library/fork-sensevoice.json")
         }
 
-        private static let writes = DispatchQueue(label: "anomaly.hex.mobile.fork-sensevoice-log", qos: .utility)
+        static let writes = DispatchQueue(label: "anomaly.hex.mobile.fork-sensevoice-log", qos: .utility)
 
         /// Adds `record` to the log on a serial queue, so nothing waits for the file.
         static func append(_ record: Record) {
@@ -387,11 +388,10 @@ nonisolated enum ForkSenseVoice {
     }
 }
 
-/// Loads SenseVoice once per process: the app's when a dictation starts or the download finishes,
+/// Loads SenseVoice in each process: the app's when a dictation starts or the download finishes,
 /// the keyboard's as it opens (`ForkKeyboardSenseVoice`). Dictations don't wait for it
 /// (`ForkSenseVoice.fallbackReason`): the first load of a new build compiles the encoder for the
-/// Neural Engine, 23–31 s on a Mac (`ForkSenseVoiceShapes`), against 0.1 s for later loads. A load
-/// that fails isn't tried again in that process.
+/// Neural Engine, 23–31 s on a Mac (`ForkSenseVoiceShapes`), against 0.1 s for later loads.
 actor ForkSenseVoiceLoader {
     enum State: Sendable { case notLoaded, loaded, failed }
     /// A read found no engine: a memory warning let the keyboard's go.
@@ -399,23 +399,68 @@ actor ForkSenseVoiceLoader {
 
     static let shared = ForkSenseVoiceLoader()
 
+    private struct LoadFailure: Error {
+        let error: any Error
+        let retryAfter: ContinuousClock.Instant
+    }
+
+    private enum Status {
+        case notLoaded, loaded, failed(LoadFailure)
+    }
+
+    private let buildEngine: @Sendable (URL) async throws -> ForkSenseVoiceEngine
+    private let now: @Sendable () -> ContinuousClock.Instant
+    private let status = OSAllocatedUnfairLock(initialState: Status.notLoaded)
     private var loaded: ForkSenseVoiceEngine?
-    private var loading: Task<ForkSenseVoiceEngine, any Error>?
-    private var failed: (any Error)?
+    private var loading: Task<Result<ForkSenseVoiceEngine, LoadFailure>, Never>?
+    private(set) var isChangingFiles = false
+    private var generation = 0
     /// A release asked for while a load was still running: the load's engine isn't kept.
     private var releasesOnLoad = false
 
-    /// This process's load, read without waiting for the loader.
-    nonisolated static var state: State { current.withLock { $0 } }
-    private static let current = OSAllocatedUnfairLock(initialState: State.notLoaded)
+    init(
+        buildEngine: @escaping @Sendable (URL) async throws -> ForkSenseVoiceEngine = { try ForkSenseVoiceEngine(directory: $0) },
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
+    ) {
+        self.buildEngine = buildEngine
+        self.now = now
+    }
 
-    /// Starts loading in the background unless the model is loaded, loading, or failed to load.
-    nonisolated static func load() {
-        Task.detached(priority: .userInitiated) { _ = try? await shared.engine() }
+    /// This process's load, read without waiting for the loader.
+    nonisolated static var state: State { shared.loadState }
+
+    nonisolated var loadState: State {
+        switch status.withLock({ $0 }) {
+        case .notLoaded: return .notLoaded
+        case .loaded: return .loaded
+        case .failed(let failure): return now() < failure.retryAfter ? .failed : .notLoaded
+        }
+    }
+
+    /// Starts or joins a load in the background.
+    nonisolated func load() {
+        Task.detached(priority: .userInitiated) { _ = try? await self.engine() }
     }
 
     /// The loaded engine, without loading it.
-    func current() -> ForkSenseVoiceEngine? { loaded }
+    func current() -> ForkSenseVoiceEngine? { isChangingFiles ? nil : loaded }
+
+    func beginFileChange() async {
+        precondition(!isChangingFiles)
+        isChangingFiles = true
+        generation += 1
+        let task = loading
+        status.withLock { $0 = .notLoaded }
+        _ = await task?.value
+    }
+
+    func endFileChange() {
+        loaded = nil
+        loading = nil
+        releasesOnLoad = false
+        status.withLock { $0 = .notLoaded }
+        isChangingFiles = false
+    }
 
     /// Lets the loaded engine go (Core ML keeps about 28 MB of the first load), so the next use
     /// loads it again; one still loading isn't kept when it finishes, and
@@ -423,7 +468,7 @@ actor ForkSenseVoiceLoader {
     func release() -> Bool {
         if loaded != nil {
             loaded = nil
-            Self.current.withLock { $0 = .notLoaded }
+            status.withLock { $0 = .notLoaded }
             return true
         }
         guard loading != nil else { return false }
@@ -434,9 +479,14 @@ actor ForkSenseVoiceLoader {
     /// The engine, loading it first if needed. The load is logged once, `loaded` or
     /// `load-failed`, with its seconds.
     func engine() async throws -> ForkSenseVoiceEngine {
+        guard !isChangingFiles else { throw NotLoaded() }
         if let loaded { return loaded }
-        if let failed { throw failed }
-        let task = loading ?? Task.detached(priority: .userInitiated) {
+        if case .failed(let failure) = status.withLock({ $0 }) {
+            guard now() >= failure.retryAfter else { throw failure.error }
+            status.withLock { $0 = .notLoaded }
+        }
+        let startedGeneration = generation
+        let task = loading ?? Task.detached(priority: .userInitiated) { [buildEngine, now] () -> Result<ForkSenseVoiceEngine, LoadFailure> in
             let started = ContinuousClock.now
             let state = Task { await ForkSenseVoice.applicationState() }
             let peak = ForkSenseVoice.PeakFootprint()
@@ -448,32 +498,35 @@ actor ForkSenseVoiceLoader {
                 ForkSenseVoice.note(record, state: state)
             }
             do {
-                let engine = try ForkSenseVoiceEngine(directory: ForkSenseVoice.directory)
+                let engine = try await buildEngine(ForkSenseVoice.directory)
                 finish(ForkSenseVoice.Record(event: "loaded", detail: ForkSenseVoice.engineName, seconds: (ContinuousClock.now - started) / .seconds(1), memory: peak.megabytes))
-                return engine
+                return .success(engine)
             } catch {
+                let retryAfter = now().advanced(by: .seconds(30))
                 let ns = error as NSError
                 finish(ForkSenseVoice.Record(event: "load-failed", detail: "\(ns.domain) \(ns.code)", seconds: (ContinuousClock.now - started) / .seconds(1), memory: peak.megabytes), error: error)
-                throw error
+                return .failure(LoadFailure(error: error, retryAfter: retryAfter))
             }
         }
         loading = task
-        do {
-            let engine = try await task.value
-            guard loading == task else { return engine }
+        let result = await task.value
+        guard generation == startedGeneration else { throw NotLoaded() }
+        if loading == task {
             loading = nil
-            if releasesOnLoad {
-                releasesOnLoad = false
-                return engine
+            switch result {
+            case .success(let engine):
+                if !releasesOnLoad {
+                    loaded = engine
+                    status.withLock { $0 = .loaded }
+                }
+            case .failure(let failure):
+                status.withLock { $0 = .failed(failure) }
             }
-            loaded = engine
-            Self.current.withLock { $0 = .loaded }
-            return engine
-        } catch {
-            failed = error
-            loading = nil
-            Self.current.withLock { $0 = .failed }
-            throw error
+            releasesOnLoad = false
+        }
+        switch result {
+        case .success(let engine): return engine
+        case .failure(let failure): throw failure.error
         }
     }
 }
