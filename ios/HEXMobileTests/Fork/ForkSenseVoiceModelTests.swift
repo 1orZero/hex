@@ -92,7 +92,12 @@ final class ForkSenseVoiceModelTests: XCTestCase {
             return
         }
         SpeechModelStore.prepareRoot()
-        try files.copyItem(at: URL(fileURLWithPath: model, isDirectory: true), to: directory)
+        let staging = SpeechModelStore.root.appendingPathComponent("qa-sensevoice-\(UUID().uuidString)", isDirectory: true)
+        try files.createDirectory(at: staging, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: staging) }
+        let stagedModel = staging.appendingPathComponent(directory.lastPathComponent, isDirectory: true)
+        try files.copyItem(at: URL(fileURLWithPath: model, isDirectory: true), to: stagedModel)
+        try files.moveItem(at: stagedModel, to: directory)
         let wasEnabled = ForkSenseVoice.isEnabled
         addTeardownBlock {
             ForkSenseVoice.isEnabled = wasEnabled
