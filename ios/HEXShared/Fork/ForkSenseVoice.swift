@@ -261,7 +261,8 @@ nonisolated enum ForkSenseVoice {
     struct Record: Codable, Equatable, Sendable {
         /// `transcribed`, `fallback`, `skipped`, `live` (one keyboard dictation's live words),
         /// `loaded`, `load-failed`, or `released` (this process's model), `keyboard` (why the
-        /// keyboard didn't load it as it opened), `downloaded`, or `download-failed`.
+        /// keyboard didn't load it as it opened), `warm-restart` (Dictate opened Hex to warm the mic
+        /// again, or why it didn't: `ForkSenseVoiceWarmRestart.Hold`), `downloaded`, or `download-failed`.
         var event: String
         /// The engine, why the dictation fell back or skipped SenseVoice, `not-loaded` for live words
         /// left to the keyboard's own while the model isn't loaded, why the keyboard didn't load or let

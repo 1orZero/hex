@@ -3,7 +3,8 @@ import XCTest
 
 /// Labs › SenseVoice（中文） with Keep mic warm (fork): once the warm session is over, Dictate opens Hex
 /// (upstream's cold start), Hex warms the mic again for the picked duration and records that
-/// dictation, and later dictations stay in the keyboard through the warm session.
+/// dictation, and later dictations stay in the keyboard through the warm session. Only the first
+/// Dictate once the session's time has run out opens Hex.
 @MainActor
 final class ForkSenseVoiceWarmRestartTests: XCTestCase {
     private var suiteName = ""
@@ -29,6 +30,60 @@ final class ForkSenseVoiceWarmRestartTests: XCTestCase {
         XCTAssertFalse(opensHex(dropline: true), "Dropline writes the dictation first")
         XCTAssertFalse(opensHex(warm: .off), "Keep mic warm off")
         XCTAssertFalse(opensHex(keyboardReads: true), "the keyboard reads it with its own model")
+    }
+
+    /// A session Hex stopped answering with time left (iOS ended or suspended Hex) keeps Dictate in the
+    /// keyboard until that time is up, and so does a Hex Dictate opened less than the picked duration ago.
+    func testOnlyTheFirstDictateOnceTheWarmTimeRunsOutOpensHex() {
+        let now = 30_000.0
+        func hold(_ snapshot: KeyboardSnapshot, openedAt: TimeInterval? = nil, warm: WarmSessionDuration = .fiveMinutes) -> ForkSenseVoiceWarmRestart.Hold? {
+            ForkSenseVoiceWarmRestart.hold(snapshot: snapshot, openedAt: openedAt, warmDuration: warm, now: now)
+        }
+        let ended = KeyboardSnapshot(state: .offline, heartbeat: 0, expiresAt: 0)
+        XCTAssertNil(hold(KeyboardSnapshot(state: .ready, heartbeat: now - 1, expiresAt: now + 200)), "a live session takes it")
+        XCTAssertNil(hold(ended), "its time ran out")
+        XCTAssertEqual(hold(KeyboardSnapshot(state: .ready, heartbeat: now - 10, expiresAt: now + 200)), .hexNotAnswering(warmUntil: now + 200))
+        XCTAssertEqual(hold(KeyboardSnapshot(state: .recording, heartbeat: now - 30, expiresAt: now + 200)), .hexNotAnswering(warmUntil: now + 200), "a recording Hex left")
+        XCTAssertEqual(hold(ended, openedAt: now - 60), .openedRecently(at: now - 60))
+        XCTAssertNil(hold(ended, openedAt: now - 300), "the picked 5 minutes since")
+        XCTAssertEqual(hold(ended, openedAt: now - 20 * 60, warm: .oneHour), .openedRecently(at: now - 20 * 60))
+        XCTAssertNil(hold(ended, openedAt: now - 20 * 60, warm: .fifteenMinutes))
+    }
+
+    /// What Hex writes for the keyboard: a session that runs out lets the next Dictate open Hex, even
+    /// one Dictate opened; a session Hex stops answering doesn't until its time is up.
+    func testHexsSnapshotHoldsDictateOnlyWhileTheSessionHasTimeLeft() async throws {
+        var now = 40_000.0
+        let openedAt = now
+        let audio = CaptureAudio()
+        let bridge = KeyboardBridge(defaults: defaults)
+        let transcriber = ReadyTranscriber()
+        let controller = DictationController(
+            audio: audio,
+            keyboardBridge: bridge,
+            transcriber: transcriber,
+            transcriberFactory: { transcriber },
+            now: { now },
+            autoPrepareOnInit: false
+        )
+        func hold() -> ForkSenseVoiceWarmRestart.Hold? {
+            ForkSenseVoiceWarmRestart.hold(snapshot: bridge.snapshot(), openedAt: openedAt, warmDuration: .fiveMinutes, now: now)
+        }
+        controller.prepareModel()
+        try await settle()
+        controller.selectWarmDuration(.fiveMinutes)
+        try await settle()
+        XCTAssertTrue(controller.keyboardSessionEnabled)
+        XCTAssertNil(hold(), "live")
+
+        let answered = bridge.snapshot()
+        now += 10
+        XCTAssertEqual(hold(), .hexNotAnswering(warmUntil: answered.expiresAt), "Hex stopped answering")
+
+        now = answered.expiresAt + 1
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertFalse(controller.keyboardSessionEnabled, "the session ran out")
+        XCTAssertNil(hold())
     }
 
     /// Given the fork's reason (`ForkKeyboardSenseVoice.warmRestartReason`, in the keyboard's target,
