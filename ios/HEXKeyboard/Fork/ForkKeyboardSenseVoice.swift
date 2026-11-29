@@ -94,7 +94,7 @@ final class ForkKeyboardSenseVoice {
             warmDuration: warmDuration,
             now: now
         ) else { return .openedHex }
-        let handingOff = openedAt.map { now - $0 < KeyboardLaunchRequest.handoffWindow } ?? false
+        let handingOff = openedAt.map { now - $0 <= KeyboardLaunchRequest.handoffWindow } ?? false
         if !handingOff, defaults?.string(forKey: warmRestartHeldKey) != hold.key {
             defaults?.set(hold.key, forKey: warmRestartHeldKey)
             let detail = hold.detail(now: now, warmDuration: warmDuration)
