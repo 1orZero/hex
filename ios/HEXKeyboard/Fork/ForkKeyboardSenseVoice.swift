@@ -72,8 +72,7 @@ final class ForkKeyboardSenseVoice {
             applies: ForkSenseVoice.skipReason(enabled: true, installed: ForkSenseVoice.isInstalled, language: ForkSenseVoice.dictationLanguage) == nil,
             droplineSelected: ForkDroplineSettings().isSelected,
             warmDuration: KeyboardBridge().warmDuration,
-            keyboardReads: ForkSenseVoiceLoader.state == .loaded || shared.loadTask != nil
-                || KeyboardParakeet.shared.holdsModel || KeyboardParakeet.choice() != nil
+            keyboardReads: ForkSenseVoiceLoader.state == .loaded || shared.loadTask != nil || KeyboardParakeet.shared.holdsModel
         )
         return opensHex ? .openedHex : nil
     }

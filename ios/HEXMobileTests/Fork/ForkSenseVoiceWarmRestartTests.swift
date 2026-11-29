@@ -31,8 +31,9 @@ final class ForkSenseVoiceWarmRestartTests: XCTestCase {
         XCTAssertFalse(opensHex(keyboardReads: true), "the keyboard reads it with its own model")
     }
 
-    /// The route the fork's reason gives must open Hex with the cold start's URL from iOS 26, not
-    /// say why with a line, and a live warm session must still take the dictation first.
+    /// Given the fork's reason (`ForkKeyboardSenseVoice.warmRestartReason`, in the keyboard's target,
+    /// which these tests can't load), the route must open Hex with the cold start's URL from iOS 26,
+    /// not say why with a line, and a live warm session must still take the dictation first.
     func testTheForksReasonOpensHexWithTheColdStartAndAWarmSessionStillComesFirst() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= KeyboardSelfDictation.firstVersion)
         let model = KeyboardViewModel()

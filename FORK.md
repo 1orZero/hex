@@ -342,7 +342,7 @@ English apart itself, so three-language dictation's readings don't run unless it
   model is downloaded, the dictation language is one SenseVoice covers, Dropline isn't selected, and Keep mic warm
   isn't Off (`KeyboardBridge.warmDuration`, as Settings shows it), a keyboard that doesn't read with SenseVoice itself
   (its model neither loaded nor loading in that keyboard, which never loads it under a 149 MB limit, and no Parakeet
-  there) hands Dictate to Hex. `ForkKeyboardSenseVoice.warmRestartReason` gives `.openedHex` before upstream's
+  loaded or loading there) hands Dictate to Hex. `ForkKeyboardSenseVoice.warmRestartReason` gives `.openedHex` before upstream's
   reason in `KeyboardViewController.syncLocalDictationAvailability`, so the route is `.opensHex(.openedHex)`, which
   from iOS 26 shows no line and opens Hex with the cold start's link (`hex-dictation://keyboard/record` with the
   keyboard's job and style, `KeyboardViewModel.dictateWhereUnavailable`), as Dictate did before iOS 26. Dictate, the

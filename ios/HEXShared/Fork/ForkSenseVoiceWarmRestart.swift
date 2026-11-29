@@ -14,8 +14,8 @@ nonisolated enum ForkSenseVoiceWarmRestart {
     ///     downloaded, and the language is one it covers (`ForkSenseVoice.skipReason` is nil).
     ///   - droplineSelected: Dropline writes the dictation first, in the keyboard as in the app.
     ///   - warmDuration: Keep mic warm as `KeyboardBridge.warmDuration` reads it.
-    ///   - keyboardReads: the keyboard dictates with a model of its own: SenseVoice loaded or loading
-    ///     in this keyboard, or Parakeet's plan picks a model for it or this process holds one.
+    ///   - keyboardReads: the keyboard dictates with a model of its own: SenseVoice or Parakeet loaded
+    ///     or loading in this keyboard.
     static func opensHex(applies: Bool, droplineSelected: Bool, warmDuration: WarmSessionDuration, keyboardReads: Bool) -> Bool {
         applies && !droplineSelected && warmDuration != .off && !keyboardReads
     }
