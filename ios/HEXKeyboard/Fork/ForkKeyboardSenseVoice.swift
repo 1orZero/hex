@@ -72,7 +72,9 @@ final class ForkKeyboardSenseVoice {
     /// the route is `.opensHex(.openedHex)`, which from iOS 26 shows no line and opens Hex with the cold
     /// start's URL (`KeyboardViewModel.dictateWhereUnavailable`) from Dictate, the Hex key, and the bar's
     /// Hex mark; else nil, and upstream's reason stands. A hold goes to `fork-sensevoice.json` as
-    /// `warm-restart`, once each.
+    /// `warm-restart`, once each, but not within `KeyboardLaunchRequest.handoffWindow` of the opening:
+    /// until Hex writes its first snapshot, and while its recording opens before the session's
+    /// microphone runs, the handoff reads as a hold.
     static var warmRestartReason: KeyboardSelfDictation.Reason? {
         guard ForkSenseVoice.isEnabled else { return nil }
         let bridge = KeyboardBridge()
@@ -85,13 +87,15 @@ final class ForkKeyboardSenseVoice {
         ) else { return nil }
         let defaults = UserDefaults(suiteName: KeyboardBridge.appGroup)
         let now = Date().timeIntervalSince1970
+        let openedAt = defaults?.object(forKey: warmRestartOpenedAtKey) as? Double
         guard let hold = ForkSenseVoiceWarmRestart.hold(
             snapshot: bridge.snapshot(),
-            openedAt: defaults?.object(forKey: warmRestartOpenedAtKey) as? Double,
+            openedAt: openedAt,
             warmDuration: warmDuration,
             now: now
         ) else { return .openedHex }
-        if defaults?.string(forKey: warmRestartHeldKey) != hold.key {
+        let handingOff = openedAt.map { now - $0 < KeyboardLaunchRequest.handoffWindow } ?? false
+        if !handingOff, defaults?.string(forKey: warmRestartHeldKey) != hold.key {
             defaults?.set(hold.key, forKey: warmRestartHeldKey)
             let detail = hold.detail(now: now, warmDuration: warmDuration)
             Task.detached(priority: .utility) { ForkSenseVoice.note(ForkSenseVoice.Record(event: "warm-restart", detail: detail)) }

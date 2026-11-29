@@ -366,7 +366,8 @@ English apart itself, so three-language dictation's readings don't run unless it
   never stops the first Dictate after it runs out. Each opening and each hold go to
   `fork-sensevoice.json` as `warm-restart` (`opened Hex`, `hex-not-answering: … s of the warm session left`, or
   `opened-recently: Hex opened … s ago, Keep mic warm …`), each hold once (`fork.senseVoice.warmRestartHeld`, across
-  keyboard processes). As with any cold start, Hex records `keyboard.handedDictationToHex`, so
+  keyboard processes) and none within 10 s of the opening (`KeyboardLaunchRequest.handoffWindow`), where Hex's
+  handoff reads as a hold until its recording runs. As with any cold start, Hex records `keyboard.handedDictationToHex`, so
   `keyboardDictatesItself` reads false for 7 days or until the keyboard finishes a dictation by itself, which changes
   only Keep mic warm's default where nothing is stored, and the capture probe log (`keyboard-capture-probe.log`)
   says "short of memory, Dictate says so with Open Hex" as the route changes, its line for `.openedHex`.
