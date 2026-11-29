@@ -287,7 +287,7 @@ whole dictation and mixes English words into the Chinese ones. Apple has no lang
 ## SenseVoice（中文）
 
 Labs › SenseVoice（中文）, off by default: SenseVoice-Small (FluidAudio's
-`FluidInference/sensevoice-small-coreml`, fp16 encoder on the Neural Engine) writes Mandarin and Cantonese
+`FluidInference/sensevoice-small-coreml`, int8 encoder on the Neural Engine) writes Mandarin and Cantonese
 dictations, English words included, instead of Apple's speech recognition. It tells Mandarin, Cantonese, and
 English apart itself, so three-language dictation's readings don't run unless it hears English.
 
@@ -307,7 +307,7 @@ English apart itself, so three-language dictation's readings don't run unless it
   prepares its Apple Speech engine (in place of Apple's model, below), as a recording starts, and once the
   download finishes, unless Dropline is selected, and a dictation it couldn't read yet starts the load too; it then stays loaded while the app runs, so Keep mic warm's dictations,
   the keyboard's included, are read in the app. The first load of a new build compiles the encoder for the
-  Neural Engine, 93–101 s on a Mac against 0.1–0.2 s for later loads. Custom vocabulary doesn't steer
+  Neural Engine, 23–31 s on a Mac (Encoder below) against 0.1 s for later loads. Custom vocabulary doesn't steer
   SenseVoice (it takes no hints); Word replacements, learned fixes, and vocabulary spellings still apply
   afterwards, as the Labs card says.
 - In the keyboard (`ForkKeyboardSenseVoice`), as upstream runs Parakeet there (`KeyboardParakeet`): the
@@ -375,10 +375,19 @@ English apart itself, so three-language dictation's readings don't run unless it
 - Unverified on an iPhone: that the entitlement ends those fallbacks, and that the daily build signs and
   installs with it (a Release build with its settings signed with it on a Mac, and the team profile then
   carried the key).
-- Output backing (`ForkSenseVoiceEngine.logitsBuffers`): each bucket's logits go into one reused IOSurface
-  buffer, 25,055 wide, kept once a read into it works (on a Mac, reads back to back otherwise each added
-  13 MB). FluidAudio passes none, and the buffer has only run on a Mac and in the simulator, so a read that
-  throws with it is read again without; once that works, that process's engine reads without them.
+- Encoder (`ForkSenseVoiceShapes`): FluidAudio's encoder declares five input lengths (128, 256, 512, 1024,
+  and 1800 frames), and Core ML compiles every one for the Neural Engine on a build's first load, since an app
+  update clears its cache. SenseVoice reads at most 15 s (251 frames) at a time, so Hex loads a copy that
+  declares only 128 and 256: its `model.mil` without the other three and with 256 as the default, and its
+  `coremldata.bin` with the default shape's two length bytes changed, made once beside the downloaded encoder
+  (`SenseVoiceSmall_int8-256.mlmodelc`, its weights an APFS clone). An encoder whose files don't match is
+  loaded as it is. Measured on a Mac (M4 Max, macOS 27.2) with the first load's compile: fp16 with five lengths
+  86–99 s and 112 s at background priority (`taskpolicy -b`), 537 MB of Neural Engine memory after reading;
+  int8 with two 22.6 s and 31.4 s, 227 MB. The copy's description still lists five lengths, and Core ML raises an
+  Objective-C exception for one it lacks, so `ForkSenseVoiceEngine.read` cuts longer audio into 15 s pieces
+  (a live tail outgrows that when rounds are skipped) and never sends more than 256 frames. Core ML allocates
+  the logits each read: an output backing failed every read on an iPhone under iOS 27.2.1 (`Output backings
+  cannot be used for a dynamic output feature named 'ctc_logits'`), though not on a Mac.
 - Memory (`ForkSenseVoiceBudget`), in `KeyboardParakeetBudget`'s terms: SenseVoice keeps 60 MB of
   footprint once it has read (measured on a Mac: 28 MB from the load, which Core ML keeps even after the
   engine goes, and 20 MB of logits for the 128- and 256-frame buckets; 48–59 MB after 2 to 120 reads), so
@@ -391,7 +400,7 @@ English apart itself, so three-language dictation's readings don't run unless it
   leaves those 32 MB. A read needs what a Parakeet transcription needs, 24 MB and 0.5 MB a second of audio
   (`KeyboardParakeetBudget.transcribeHeadroom`; FluidAudio's converter holds the recording for both):
   up to 32 s of audio at the recording footprint of a 149 MB keyboard. The app passes these by far. The
-  Neural Engine's copy of the model (537 MB on a Mac) is left out, as Parakeet's is, as outside the
+  Neural Engine's copy of the model (227 MB on a Mac) is left out, as Parakeet's is, as outside the
   footprint iOS limits; iOS 27 may count it there (the log's `neuralFootprint`). Unmeasured on an iPhone:
   SenseVoice's footprint there, the Neural Engine's share of it, and whether Parakeet's 42 MB is all of its
   share of the 91 MB.
@@ -455,8 +464,9 @@ English apart itself, so three-language dictation's readings don't run unless it
   on every call once audio passes about 4.5 s on a Mac (macOS 27.2; not in the iOS 27.2 simulator, unknown
   on an iPhone), which made whole stretches read as "The." or nothing. The two agree within 2e-4 where the
   model is stable.
-- Model: turning the switch on downloads the fp16 files (about 450 MB) into
-  `SpeechModels/sensevoice-small` in the App Group, with progress; a failed or stalled download turns
+- Model: turning the switch on downloads the int8 files (about 230 MB) into
+  `SpeechModels/sensevoice-small` in the App Group, with progress, and deletes the fp16 encoder an earlier
+  build downloaded (a model from then reads as not downloaded, so Labs downloads the int8 files as it opens); a failed or stalled download turns
   the switch off and resumes next time; a finished one loads the model in the app. Remove model deletes the
   folder.
 - Log: `anomaly.hex.mobile` category `fork-sensevoice`, and the newest 50 records in the App Group's
@@ -474,9 +484,7 @@ English apart itself, so three-language dictation's readings don't run unless it
   5, each with its domain, code, description, and its debug description and failure reason where the
   description doesn't say them, each text over 500 characters cut to its start and last 150 around "…"
   (`ForkSenseVoice.ErrorLink`). A read error adds the `piece` that threw (`2/3`), its `frames`, the encoder
-  `bucket` they were padded to, as `language` the language it was read in (none: detected), `backing`
-  (whether it wrote into the output backing), and `retry` (`failed <domain> <code>` read again without it);
-  a dictation read only without it adds `backing` `true` and `retry` `succeeded`. Errors and loads add
+  `bucket` they were padded to, and as `language` the language it was read in (none: detected). Errors and loads add
   `units` (the encoder's compute units), `devices` (what Core ML lists), `neural` and `neuralFootprint`
   (the Neural Engine memory the process held outside and inside its footprint, in MB; the process's from
   iOS 27, 0 before), `available` (`os_proc_available_memory` in MB, 0 where iOS sets no limit), and `os`.

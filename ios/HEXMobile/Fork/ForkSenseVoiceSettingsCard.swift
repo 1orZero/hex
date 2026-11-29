@@ -58,7 +58,7 @@ struct ForkSenseVoiceSettingsCard: View {
     private var detail: String {
         if let fraction = download.fraction { return "下載中 \(Int(fraction * 100))%" }
         if download.failed { return "模型沒下載完成，請檢查網路後再開一次" }
-        if !isInstalled { return "開啟後下載模型（約 450 MB）" }
+        if !isInstalled { return "開啟後下載模型（約 230 MB）" }
         return "辨識時不參考 Custom vocabulary，Word replacements 照常套用"
     }
 
@@ -153,12 +153,12 @@ struct ForkSenseVoiceKeyboardLine: View {
     }
 }
 
-/// SenseVoice's model download, kept while Settings closes: FluidAudio's fp16 files into
-/// `ForkSenseVoice.directory` in the App Group, where the keyboard loads them too. A download
-/// that fails or stalls turns the lab off again, and its files resume the next time; one that
-/// finishes loads the model in the app (`ForkSenseVoice.prewarm`). A new
-/// download or a removal waits for a cancelled one to finish, and a cancelled one's progress and
-/// end no longer show (`generation`).
+/// SenseVoice's model download, kept while Settings closes: FluidAudio's int8 files into
+/// `ForkSenseVoice.directory` in the App Group, where the keyboard loads them too; the fp16 encoder
+/// an earlier build downloaded is deleted once they're in. A download that fails or stalls turns
+/// the lab off again, and its files resume the next time; one that finishes loads the model in the
+/// app (`ForkSenseVoice.prewarm`). A new download or a removal waits for a cancelled one to finish,
+/// and a cancelled one's progress and end no longer show (`generation`).
 @MainActor
 @Observable
 final class ForkSenseVoiceDownload {
@@ -232,7 +232,7 @@ final class ForkSenseVoiceDownload {
             limit: ParakeetTranscriber.downloadStallLimit,
             progress: { reading.value },
             operation: {
-                try await ModelHub.download(.senseVoiceSmall, to: SpeechModelStore.root, variant: SenseVoiceEncoderPrecision.fp16.rawValue) { event in
+                try await ModelHub.download(.senseVoiceSmall, to: SpeechModelStore.root, variant: SenseVoiceEncoderPrecision.int8.rawValue) { event in
                     reading.value = event.fractionCompleted
                     progress(min(1, event.fractionCompleted * 2))
                 }
@@ -240,5 +240,6 @@ final class ForkSenseVoiceDownload {
         )
         try Task.checkCancellation()
         SpeechModelStore.markComplete(ForkSenseVoice.directory)
+        try? FileManager.default.removeItem(at: ForkSenseVoice.directory.appendingPathComponent(ModelNames.SenseVoice.encoderFile))
     }
 }
