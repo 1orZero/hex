@@ -12,8 +12,9 @@ struct ForkSenseVoiceRecentDictations: View {
 
     static let limit = 10
     /// 50 records are about 10 KB, and fit even when each carries the longest error chain
-    /// (`ForkSenseVoice.ErrorLink`: 5 errors of at most 200 characters).
-    static let byteLimit = 256 * 1024
+    /// (`ForkSenseVoice.ErrorLink`: 5 errors with three texts of at most 500 characters, about 1.2 MB
+    /// in three-byte characters).
+    static let byteLimit = 2 * 1024 * 1024
 
     struct Row: Equatable, Identifiable {
         let id: Int

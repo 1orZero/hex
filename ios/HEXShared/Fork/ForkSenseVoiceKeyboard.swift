@@ -3,8 +3,9 @@ import Foundation
 
 /// How much memory SenseVoice needs in the keyboard, in `KeyboardParakeetBudget`'s terms and from its
 /// numbers where they carry over. SenseVoice's own number is its resident footprint, measured on a Mac
-/// (`residentFootprint`); the Neural Engine's copy of the model (537 MB there) is outside the
-/// footprint iOS limits, as Parakeet's is. So:
+/// (`residentFootprint`); the Neural Engine's copy of the model (537 MB there) is left out, as
+/// Parakeet's is, as outside the footprint iOS limits, though iOS 27 may count it there
+/// (`neuralEngineFootprint`; unmeasured on an iPhone). So:
 /// - The keyboard records at up to 109 MB with SenseVoice loaded: Parakeet's 91 MB with Parakeet's
 ///   42 MB load rise taken out and SenseVoice's 60 MB put in (`recordingFootprint`).
 /// - A keyboard needs a limit of that, a read's rise (Parakeet's 16 MB transcription rise, above
@@ -54,10 +55,15 @@ nonisolated enum ForkSenseVoiceBudget {
         vmInfo().map { Int($0.phys_footprint) } ?? 0
     }
 
-    /// The Neural Engine memory this process holds, outside its footprint (from iOS 27 it is the
+    /// The Neural Engine memory this process holds outside its footprint (from iOS 27 it is the
     /// process's; 0 before), as `KeyboardParakeet.memory` reads it.
     static func neuralEngineMemory() -> Int {
         vmInfo().map { Int($0.ledger_tag_neural_nofootprint + $0.ledger_tag_neural_nofootprint_compressed) } ?? 0
+    }
+
+    /// The Neural Engine memory counted in this process's footprint.
+    static func neuralEngineFootprint() -> Int {
+        vmInfo().map { Int($0.ledger_tag_neural_footprint + $0.ledger_tag_neural_footprint_compressed) } ?? 0
     }
 
     private static func vmInfo() -> task_vm_info_data_t? {
