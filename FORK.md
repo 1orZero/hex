@@ -288,9 +288,9 @@ whole dictation and mixes English words into the Chinese ones. Apple has no lang
 ## SenseVoice（中文）
 
 Labs › SenseVoice（中文）, off by default: SenseVoice-Small (FluidAudio's
-`FluidInference/sensevoice-small-coreml`, int8 encoder on the Neural Engine) writes Mandarin and Cantonese
-dictations, English words included, instead of Apple's speech recognition. It tells Mandarin, Cantonese, and
-English apart itself, so three-language dictation's readings don't run unless it hears English.
+`FluidInference/sensevoice-small-coreml`, int8 encoder on the Neural Engine) writes the final text for
+English, Mandarin, and Cantonese dictation settings when it can read the recording. Apple does not
+transcribe the recording again when SenseVoice returns text, regardless of the language it detected.
 
 - When: the switch is on, the model is downloaded, and the dictation language resolves to English, Mandarin,
   or Cantonese in any region (`ForkSenseVoice.skipReason`). Only dictations Apple's speech recognition
@@ -298,19 +298,23 @@ English apart itself, so three-language dictation's readings don't run unless it
   as without the lab.
 - Final text: the whole recording is read again once it stops, in pieces of at most 15 s cut at the quietest
   300 ms (`ForkSenseVoiceSegments.pieces`). Pieces SenseVoice heard in another language than most of the
-  audio are read again in that one. Recordings over 120 s (checked before decoding), a process without room
-  for the read (`ForkSenseVoiceBudget.allowsRead`, below), a model not loaded in this process, a load or
-  read error, no text (text without a letter or digit counts as none), a recording SenseVoice hears as
-  English (short Cantonese with English words often reads as English gibberish, and three-language dictation
-  writes English as it does without the lab), or under one letter or digit a second in a recording of 3 s or
-  more (`ForkSenseVoice.fallbackReason`, `textReason`) fall back to three-language dictation, then
-  upstream's paths, on the same recording. A dictation never waits for the model. The app loads it as Hex
-  prepares its Apple Speech engine (in place of Apple's model, below), as a recording starts, and once the
+  audio are read again in that one. Any result with at least one letter or number is used, with no
+  language or text-density check (`ForkSenseVoice.textReason`). A recording over 120 s (checked before
+  decoding), too little memory for the read (`ForkSenseVoiceBudget.allowsRead`, below), a model not loaded
+  in this process, a load or read error, or a result with no letters or numbers falls through to
+  three-language dictation and then upstream's paths on the same recording. A dictation never waits for
+  the model. The app loads it as Hex prepares its Apple Speech engine (in place of Apple's model, below),
+  as a recording starts, and once the
   download finishes, unless Dropline is selected, and a dictation it couldn't read yet starts the load too; it then stays loaded while the app runs, so Keep mic warm's dictations,
   the keyboard's included, are read in the app. The first load of a new build compiles the encoder for the
   Neural Engine, 23–31 s on a Mac (Encoder below) against 0.1 s for later loads. Custom vocabulary doesn't steer
   SenseVoice (it takes no hints); Word replacements, learned fixes, and vocabulary spellings still apply
   afterwards, as the Labs card says.
+- The final-text rule lives in `ios/HEXShared/Fork/ForkSenseVoice.swift`.
+  `ios/HEXMobileTests/Fork/ForkSenseVoiceTests.swift` covers which results count as text and how English
+  is written. `ios/HEXMobileTests/Fork/ForkSenseVoiceModelTests.swift` has an opt-in test for the final
+  path using an English recording. The existing `ForkSenseVoice.transcribe` hooks in
+  `ios/HEXMobile/AppleSpeechTranscriber.swift` and `ios/HEXKeyboard/KeyboardSpeech.swift` are unchanged.
 - In the keyboard (`ForkKeyboardSenseVoice`), as upstream runs Parakeet there (`KeyboardParakeet`): the
   keyboard measures its limit (footprint plus `os_proc_available_memory`, which Parakeet's `warmUp` also
   records as `experiments.keyboardParakeet.keyboardLimit`) each time it opens, and after its first frame
@@ -428,8 +432,9 @@ English apart itself, so three-language dictation's readings don't run unless it
   `fallback` records in the log (below), newest first. Each row has its time (HH:mm, with the date before
   today), App or Keyboard (the process that read it, so Keep mic warm's keyboard dictations show as App),
   and SenseVoice, or Apple with the fallback's reason: Not enough memory, Model loading, Model not loaded,
-  Load failed, Recording too long, Heard as English, Too few words, No words heard, or Error. Never what
-  was said. Other records (`skipped`, `live`, `loaded`, `load-failed`, `released`, `apple`, `keyboard`, downloads)
+  Load failed, Recording too long, No words heard, or Error. Older fallback records can still show
+  Heard as English or Too few words. Never what was said. Other records (`skipped`, `live`, `loaded`,
+  `load-failed`, `released`, `apple`, `keyboard`, downloads)
   aren't listed. The log is read as the card appears and as Hex returns to the foreground. A log over 2 MB (more than 50 records take, even with the longest error chains),
   or one that doesn't decode, shows "No dictations yet", as an empty one does; the next dictation keeps the
   newest 50 records of a bigger log and starts an undecodable one over (`Record.append`).
@@ -481,9 +486,11 @@ English apart itself, so three-language dictation's readings don't run unless it
   the switch off and resumes next time; a finished one loads the model in the app. Remove model deletes the
   folder.
 - Log: `anomaly.hex.mobile` category `fork-sensevoice`, and the newest 50 records in the App Group's
-  `Library/fork-sensevoice.json`: `transcribed`, `fallback` (`too-long`, `memory`, `loading` (the app),
-  `not-loaded` (the keyboard), `load-failed`, `empty`, `english`, `sparse`, `error …`), `skipped`, `live`
-  (rounds, skipped rounds, the longest round, `not-loaded`, `memory`, or a read's `error …`), `loaded` and
+  `Library/fork-sensevoice.json`: `transcribed` (with engine `SenseVoice-Small` and the detected language),
+  `fallback` (`too-long`, `memory`, `loading` (the app), `not-loaded` (the keyboard), `load-failed`,
+  `empty`, `error …`; `english` and `sparse` appear only in older records), `skipped` (`not-installed`
+  when the model isn't downloaded), `live` (rounds, skipped rounds, the longest round, `not-loaded`, `memory`,
+  or a read's `error …`), `loaded` and
   `load-failed` (the load's seconds and peak footprint), `released` (`memory warning`, `parakeet`, `off`, or `not on the Neural Engine`), `apple`
   (`not-prepared`: the app prepared its Apple Speech engine without Apple's model), `keyboard`
   (why the keyboard didn't load it as it opened, once in a row per reason: `too-small` with the limit,
