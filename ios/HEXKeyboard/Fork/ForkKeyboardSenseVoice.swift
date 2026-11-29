@@ -61,20 +61,52 @@ final class ForkKeyboardSenseVoice {
         }
     }
 
+    /// When Dictate last opened Hex for the warm restart (`noteOpenedHex`), in the App Group.
+    static let warmRestartOpenedAtKey = "fork.senseVoice.warmRestartOpenedAt"
+    /// The last hold the log noted (`ForkSenseVoiceWarmRestart.Hold.key`), across keyboard processes.
+    static let warmRestartHeldKey = "fork.senseVoice.warmRestartHeld"
+
     /// The fork's reason for the keyboard to hand its Dictate to Hex, asked before upstream's in
     /// `KeyboardViewController.syncLocalDictationAvailability`: `.openedHex` while
-    /// `ForkSenseVoiceWarmRestart.opensHex`, so the route is `.opensHex(.openedHex)`, which from iOS 26
-    /// shows no line and opens Hex with the cold start's URL (`KeyboardViewModel.dictateWhereUnavailable`)
-    /// from Dictate, the Hex key, and the bar's Hex mark; else nil, and upstream's reason stands.
+    /// `ForkSenseVoiceWarmRestart.opensHex` and nothing holds it (`ForkSenseVoiceWarmRestart.hold`), so
+    /// the route is `.opensHex(.openedHex)`, which from iOS 26 shows no line and opens Hex with the cold
+    /// start's URL (`KeyboardViewModel.dictateWhereUnavailable`) from Dictate, the Hex key, and the bar's
+    /// Hex mark; else nil, and upstream's reason stands. A hold goes to `fork-sensevoice.json` as
+    /// `warm-restart`, once each.
     static var warmRestartReason: KeyboardSelfDictation.Reason? {
         guard ForkSenseVoice.isEnabled else { return nil }
-        let opensHex = ForkSenseVoiceWarmRestart.opensHex(
+        let bridge = KeyboardBridge()
+        let warmDuration = bridge.warmDuration
+        guard ForkSenseVoiceWarmRestart.opensHex(
             applies: ForkSenseVoice.skipReason(enabled: true, installed: ForkSenseVoice.isInstalled, language: ForkSenseVoice.dictationLanguage) == nil,
             droplineSelected: ForkDroplineSettings().isSelected,
-            warmDuration: KeyboardBridge().warmDuration,
+            warmDuration: warmDuration,
             keyboardReads: ForkSenseVoiceLoader.state == .loaded || shared.loadTask != nil || KeyboardParakeet.shared.holdsModel
-        )
-        return opensHex ? .openedHex : nil
+        ) else { return nil }
+        let defaults = UserDefaults(suiteName: KeyboardBridge.appGroup)
+        let now = Date().timeIntervalSince1970
+        guard let hold = ForkSenseVoiceWarmRestart.hold(
+            snapshot: bridge.snapshot(),
+            openedAt: defaults?.object(forKey: warmRestartOpenedAtKey) as? Double,
+            warmDuration: warmDuration,
+            now: now
+        ) else { return .openedHex }
+        if defaults?.string(forKey: warmRestartHeldKey) != hold.key {
+            defaults?.set(hold.key, forKey: warmRestartHeldKey)
+            let detail = hold.detail(now: now, warmDuration: warmDuration)
+            Task.detached(priority: .utility) { ForkSenseVoice.note(ForkSenseVoice.Record(event: "warm-restart", detail: detail)) }
+        }
+        return nil
+    }
+
+    /// The keyboard opened Hex with the cold start's URL, `reason` the route's (the fork's hook in
+    /// `KeyboardViewController`'s `onOpenURL`, beside upstream's `recordHandedToHex`). From iOS 26 only
+    /// `warmRestartReason` gives `.openedHex`: the time is when `ForkSenseVoiceWarmRestart.hold` counts
+    /// the picked duration from, logged as `warm-restart` `opened Hex`.
+    static func noteOpenedHex(_ reason: KeyboardSelfDictation.Reason) {
+        guard reason == .openedHex else { return }
+        UserDefaults(suiteName: KeyboardBridge.appGroup)?.set(Date().timeIntervalSince1970, forKey: warmRestartOpenedAtKey)
+        Task.detached(priority: .utility) { ForkSenseVoice.note(ForkSenseVoice.Record(event: "warm-restart", detail: "opened Hex")) }
     }
 
     /// iOS warned the keyboard about memory: the model goes (a read under way keeps it until it

@@ -788,6 +788,7 @@ final class KeyboardViewController: UIInputViewController {
             guard let self else { return }
             if url == self.viewModel.coldStartURL, case .opensHex(let reason?) = self.viewModel.route {
                 KeyboardSelfDictation().recordHandedToHex(reason)
+                ForkKeyboardSenseVoice.noteOpenedHex(reason)
             }
             ContainingAppOpener.open(url, from: self)
         }

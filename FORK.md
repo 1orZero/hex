@@ -42,7 +42,8 @@ whoever resolves a tag merge knows what to keep.
 | `ios/HEXMobile/Settings/ExperimentsSettingsPage.swift` | `dictationSection`: `ForkSenseVoiceSettingsCard()` and a blank line after the Dictation card (2 lines) | Labs › SenseVoice（中文）: the switch, the model's download with its progress, and Remove model. |
 | `ios/HEXMobile/DictationController+WarmDefault.swift` | `showsKeepMicWarm`: ` || ForkSenseVoice.isEnabled` at the end of its expression (1 line) | While Labs › SenseVoice（中文） is on, Settings › Dictation › Keep mic warm always shows, where upstream hides it at Off because the keyboard dictates by itself, so a warm session can hand the keyboard's dictations to the app's SenseVoice. |
 | `ios/HEXMobile/HEXMobile.entitlements` | `com.apple.developer.background-tasks.continued-processing.inference` set to `<true/>` after the `com.apple.security.application-groups` array (2 lines) | Background Inference: Apple's documentation says an app in the background needs this entitlement for any Neural Engine access from iOS 27, and Keep mic warm's dictations are read by the app's SenseVoice while Hex is in the background. Xcode offers the capability to Developer Program teams without a request to Apple, and a Release build with the daily build's signing (`-allowProvisioningUpdates`) signed with it on a Mac. Unverified on an iPhone (SenseVoice（中文） below). |
-| `ios/HEXKeyboard/KeyboardViewController.swift` | `syncLocalDictationAvailability(access:)`: `: KeyboardSelfDictation().handoffReason(` becomes `: ForkKeyboardSenseVoice.warmRestartReason ?? KeyboardSelfDictation().handoffReason(` (1 line) | While Labs › SenseVoice（中文） is on and Keep mic warm isn't Off, a keyboard that doesn't read with SenseVoice itself opens Hex from Dictate once the warm session is over (upstream's cold start), so Hex warms the mic again and records that dictation; nil keeps upstream's reason. |
+| `ios/HEXKeyboard/KeyboardViewController.swift` | `syncLocalDictationAvailability(access:)`: `: KeyboardSelfDictation().handoffReason(` becomes `: ForkKeyboardSenseVoice.warmRestartReason ?? KeyboardSelfDictation().handoffReason(` (1 line) | While Labs › SenseVoice（中文） is on and Keep mic warm isn't Off, a keyboard that doesn't read with SenseVoice itself opens Hex from Dictate once the warm session's time has run out (upstream's cold start), so Hex warms the mic again and records that dictation; nil keeps upstream's reason. |
+| `ios/HEXKeyboard/KeyboardViewController.swift` | `configureView()`: `ForkKeyboardSenseVoice.noteOpenedHex(reason)` after `KeyboardSelfDictation().recordHandedToHex(reason)` in `viewModel.onOpenURL` (1 line) | Records when Dictate opened Hex for the warm restart, so it doesn't open Hex again within the picked duration, and logs the opening. |
 
 ## Fork-only files
 
@@ -356,7 +357,16 @@ English apart itself, so three-language dictation's readings don't run unless it
   the keyboard is on screen there, within 30 s of the result, else Paste dictation offers it for 10 minutes. Later
   dictations go through the warm session without leaving the app. While the session runs, its route comes first, so
   this changes nothing then; with the lab off, Off, Dropline selected, or a keyboard that reads with SenseVoice itself,
-  the reason is nil and upstream's stands. As with any cold start, Hex records `keyboard.handedDictationToHex`, so
+  the reason is nil and upstream's stands. Only the first Dictate once the session's time has run out opens Hex
+  (`ForkSenseVoiceWarmRestart.hold`): while Hex's last snapshot still has time left (`expiresAt`) but Hex isn't
+  answering it (iOS ended or suspended Hex, or its microphone stopped), and for the picked duration after Dictate last
+  opened Hex (`fork.senseVoice.warmRestartOpenedAt`, written by `ForkKeyboardSenseVoice.noteOpenedHex` beside
+  upstream's `recordHandedToHex`), the reason is nil and the keyboard dictates as it does without the lab (Apple's
+  speech recognition). A session runs out at least the picked duration after the opening that warmed it, so the hold
+  never stops the first Dictate after it runs out. Each opening and each hold go to
+  `fork-sensevoice.json` as `warm-restart` (`opened Hex`, `hex-not-answering: … s of the warm session left`, or
+  `opened-recently: Hex opened … s ago, Keep mic warm …`), each hold once (`fork.senseVoice.warmRestartHeld`, across
+  keyboard processes). As with any cold start, Hex records `keyboard.handedDictationToHex`, so
   `keyboardDictatesItself` reads false for 7 days or until the keyboard finishes a dictation by itself, which changes
   only Keep mic warm's default where nothing is stored, and the capture probe log (`keyboard-capture-probe.log`)
   says "short of memory, Dictate says so with Open Hex" as the route changes, its line for `.openedHex`.
