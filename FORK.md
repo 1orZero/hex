@@ -480,11 +480,25 @@ transcribe the recording again when SenseVoice returns text, regardless of the l
   on every call once audio passes about 4.5 s on a Mac (macOS 27.2; not in the iOS 27.2 simulator, unknown
   on an iPhone), which made whole stretches read as "The." or nothing. The two agree within 2e-4 where the
   model is stable.
-- Model: turning the switch on downloads the int8 files (about 230 MB) into
-  `SpeechModels/sensevoice-small` in the App Group, with progress, and deletes the fp16 encoder an earlier
-  build downloaded (a model from then reads as not downloaded, so Labs downloads the int8 files as it opens); a failed or stalled download turns
-  the switch off and resumes next time; a finished one loads the model in the app. Remove model deletes the
-  folder.
+- Model files (`ios/HEXMobile/Fork/ForkSenseVoiceSettingsCard.swift`): opening Labs with SenseVoice
+  enabled or turning it on checks the disk after any earlier download or removal and can prewarm
+  an installed model after the load cooldown. An installation
+  is complete when it has `.hex-complete`, `SenseVoicePreprocessor.mlmodelc`,
+  `SenseVoiceSmall_int8.mlmodelc`, and `vocab.json`. If any are missing, FluidAudio resumes the int8
+  download into `SpeechModels/sensevoice-small` in the App Group and skips files already present.
+  A successful download marks the installation complete, removes the old fp16 encoder, and starts
+  warming the model if the app can use it. Turning the switch off cancels the download without
+  deleting files; a failed or stalled download turns the switch off and can resume next time.
+  Remove model turns the switch off and deletes the folder.
+- Load recovery (`ios/HEXShared/Fork/ForkSenseVoice.swift`): the app waits for an in-flight load
+  before downloading or removing files. Dictation falls back without waiting while those files
+  change. A real load failure has a 30-second cooldown, after which the next eligible trigger
+  can retry; a new installation clears the failure immediately. This protection is in-process
+  only: if a keyboard with enough memory is loading SenseVoice, the app does not wait for the
+  keyboard before removing files. The reported incident was an app loader failure; the reporting
+  keyboard's 77 MB limit was below the existing 149 MB load threshold.
+  `ios/HEXMobileTests/Fork/ForkSenseVoiceLifecycleTests.swift` exercises loading during download,
+  removing during a load, and recovery after a failed load.
 - Log: `anomaly.hex.mobile` category `fork-sensevoice`, and the newest 50 records in the App Group's
   `Library/fork-sensevoice.json`: `transcribed` (with engine `SenseVoice-Small` and the detected language),
   `fallback` (`too-long`, `memory`, `loading` (the app), `not-loaded` (the keyboard), `load-failed`,
@@ -494,8 +508,10 @@ transcribe the recording again when SenseVoice returns text, regardless of the l
   `load-failed` (the load's seconds and peak footprint), `released` (`memory warning`, `parakeet`, `off`, or `not on the Neural Engine`), `apple`
   (`not-prepared`: the app prepared its Apple Speech engine without Apple's model), `keyboard`
   (why the keyboard didn't load it as it opened, once in a row per reason: `too-small` with the limit,
-  `shortOfMemory` with what was free, `noNeuralEngine`), `downloaded`, and `download-failed`, with the
-  process and, where they apply, the detected language, audio and wall seconds, and peak footprint. The app's
+  `shortOfMemory` with what was free, `noNeuralEngine`), `download-started` (source and missing
+  filenames, for example `labs-appear missing=vocab.json`), `downloaded`, `download-failed`,
+  and `removed` (`explicit`, after a successful removal), with the process and, where they
+  apply, the detected language, audio and wall seconds, and peak footprint. The app's
   dictations and loads add `state`, the app's `UIApplication` state as the work started (`active`,
   `inactive`, `background`). Errors (`fallback` and `live` `error …`, `load-failed`) add `error`: the error
   and the ones under it (`NSUnderlyingErrorKey`, else the first of `NSMultipleUnderlyingErrorsKey`), at most
@@ -510,6 +526,42 @@ transcribe the recording again when SenseVoice returns text, regardless of the l
   the log, since the app and the keyboard both write it; nothing waits for them. Never what was said.
 - Unverified on an iPhone: per-round time, the Neural Engine path, the keyboard's memory, and the first
   load's time were measured on a Mac and in the simulator only (DER-187).
+
+### Verify the SenseVoice lifecycle
+
+From the repository root, run the following in Bash with Xcode 27.2 and a readable English test WAV
+in `WAV`. Pass each download pattern in its own `--include` argument. Ad-hoc signing gives the
+simulator app access to the App Group diagnostic log; it does not use a developer certificate.
+
+```bash
+set -euo pipefail
+test -r "$WAV"
+Q=$(mktemp -d "${TMPDIR:-/tmp}/qa-sensevoice-lifecycle.XXXXXX")
+SIM=$(xcrun simctl create "qa-sensevoice-lifecycle-${Q##*.}" \
+  com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro \
+  com.apple.CoreSimulator.SimRuntime.iOS-27-2)
+uvx hf download FluidInference/sensevoice-small-coreml \
+  --revision 74bdbe74b2258f25b5400db72f6cbfbef7c74ded \
+  --include 'SenseVoiceSmall_int8.mlmodelc/*' --include 'SenseVoicePreprocessor.mlmodelc/*' \
+  --include 'config.json' --include 'vocab.json' --local-dir "$Q/qa-int8"
+cd ios
+./scripts/fetch-cleanup-model.sh
+mise x xcodegen@2.48.0 -- xcodegen generate --quiet
+X=(-project HEXMobile.xcodeproj -scheme HEXMobile \
+   -destination "platform=iOS Simulator,id=$SIM" -derivedDataPath "$Q/qa-DD" \
+   -parallel-testing-enabled NO \
+   CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO)
+xcodebuild build-for-testing "${X[@]}"
+export TEST_RUNNER_HEX_SENSEVOICE_MODEL="$Q/qa-int8"
+xcodebuild test-without-building "${X[@]}" \
+  -only-testing:HEXMobileTests/ForkSenseVoiceLifecycleTests \
+  -resultBundlePath "$Q/qa-lifecycle.xcresult"
+TEST_RUNNER_HEX_SENSEVOICE_ENGLISH_AUDIO="$WAV" xcodebuild test-without-building "${X[@]}" \
+  -only-testing:HEXMobileTests/ForkSenseVoiceModelTests/testEnglishRecordingUsesSenseVoice \
+  -resultBundlePath "$Q/qa-english.xcresult"
+```
+
+Expect three lifecycle cases and one real-model English case to pass, with none skipped.
 
 ## Merging an App Store tag
 

@@ -33,8 +33,12 @@ struct ForkSenseVoiceSettingsCard: View {
                 SettingsDivider()
 
                 Button(role: .destructive) {
-                    download.remove()
+                    let removal = download.remove()
                     refresh()
+                    Task {
+                        await removal.value
+                        refresh()
+                    }
                 } label: {
                     Text(verbatim: "移除模型")
                         .font(.system(size: 15))
@@ -50,7 +54,7 @@ struct ForkSenseVoiceSettingsCard: View {
         .padding(.top, 8)
         .onAppear {
             refresh()
-            if isEnabled, !isInstalled { download.start() }
+            if isEnabled { download.start(source: .labsAppear) }
         }
         .onChange(of: download.fraction == nil) { refresh() }
     }
@@ -65,7 +69,7 @@ struct ForkSenseVoiceSettingsCard: View {
     private func setEnabled(_ value: Bool) {
         ForkSenseVoice.isEnabled = value
         isEnabled = value
-        if value, !isInstalled { download.start() }
+        if value { download.start(source: .toggleOn) }
         if !value { download.cancel() }
     }
 
@@ -162,47 +166,99 @@ struct ForkSenseVoiceKeyboardLine: View {
 @MainActor
 @Observable
 final class ForkSenseVoiceDownload {
+    enum Source: String {
+        case labsAppear = "labs-appear"
+        case toggleOn = "toggle-on"
+    }
+
+    typealias Transfer = @Sendable (@escaping @Sendable (Double) -> Void) async throws -> Void
+
     static let shared = ForkSenseVoiceDownload()
 
     /// The share downloaded while a download runs.
     private(set) var fraction: Double?
     private(set) var failed = false
+    private let loader: ForkSenseVoiceLoader
+    private let prewarm: (ForkSenseVoiceLoader) -> Void
+    private let transfer: Transfer
     private var task: Task<Void, Never>?
     private var generation = 0
 
-    func start() {
-        guard fraction == nil else { return }
+    init(
+        loader: ForkSenseVoiceLoader = .shared,
+        prewarm: @escaping (ForkSenseVoiceLoader) -> Void = { ForkSenseVoice.prewarm(loader: $0) },
+        transfer: @escaping Transfer = ForkSenseVoiceDownload.transferModel
+    ) {
+        self.loader = loader
+        self.prewarm = prewarm
+        self.transfer = transfer
+    }
+
+    @discardableResult
+    func start(source: Source) -> Task<Void, Never> {
+        if fraction != nil, let task { return task }
         generation += 1
         let current = generation
         let previous = task
-        failed = false
-        fraction = 0
-        task = Task {
+        let next = Task {
             await previous?.value
-            guard generation == current else { return }
-            let started = ContinuousClock.now
-            do {
-                try await Self.download { value in
-                    Task { @MainActor in
-                        let download = ForkSenseVoiceDownload.shared
-                        if download.generation == current { download.fraction = value }
+            guard generation == current, !Task.isCancelled else { return }
+            defer {
+                if generation == current {
+                    fraction = nil
+                    task = nil
+                }
+            }
+            guard ForkSenseVoice.isEnabled else { return }
+            failed = false
+            if ForkSenseVoice.isInstalled {
+                prewarm(loader)
+                return
+            }
+            fraction = 0
+            await loader.beginFileChange()
+            var completed = false
+            if generation == current, !Task.isCancelled, ForkSenseVoice.isEnabled {
+                let directory = ForkSenseVoice.directory
+                let required = [
+                    SpeechModelStore.completeMarker,
+                    ModelNames.SenseVoice.preprocessorFile,
+                    ModelNames.SenseVoice.encoderInt8File,
+                    ModelNames.SenseVoice.vocabularyFile,
+                ]
+                let missing = required.filter { !FileManager.default.fileExists(atPath: directory.appendingPathComponent($0).path) }
+                let started = ContinuousClock.now
+                ForkSenseVoice.note(ForkSenseVoice.Record(event: "download-started", detail: "\(source.rawValue) missing=\(missing.joined(separator: ","))"))
+                do {
+                    try await Self.download(using: transfer) { [weak self] value in
+                        Task { @MainActor in
+                            guard let self, self.generation == current, self.fraction != nil else { return }
+                            self.fraction = value
+                        }
+                    }
+                    if generation == current, !Task.isCancelled {
+                        SpeechModelStore.markComplete(directory)
+                        try? FileManager.default.removeItem(at: directory.appendingPathComponent(ModelNames.SenseVoice.encoderFile))
+                        ForkSenseVoice.note(ForkSenseVoice.Record(event: "downloaded", detail: ForkSenseVoice.engineName, seconds: (ContinuousClock.now - started) / .seconds(1)))
+                        completed = true
+                    }
+                } catch is CancellationError {
+                } catch {
+                    if generation == current, !Task.isCancelled {
+                        failed = true
+                        ForkSenseVoice.isEnabled = false
+                        let ns = error as NSError
+                        ForkSenseVoice.note(ForkSenseVoice.Record(event: "download-failed", detail: "\(ns.domain) \(ns.code)"))
                     }
                 }
-                ForkSenseVoice.note(ForkSenseVoice.Record(event: "downloaded", detail: ForkSenseVoice.engineName, seconds: (ContinuousClock.now - started) / .seconds(1)))
-                ForkSenseVoice.prewarm()
-            } catch is CancellationError {
-            } catch {
-                let ns = error as NSError
-                if generation == current {
-                    failed = true
-                    ForkSenseVoice.isEnabled = false
-                }
-                ForkSenseVoice.note(ForkSenseVoice.Record(event: "download-failed", detail: "\(ns.domain) \(ns.code)"))
             }
-            guard generation == current else { return }
-            fraction = nil
-            task = nil
+            await loader.endFileChange()
+            if completed, generation == current, !Task.isCancelled, ForkSenseVoice.isEnabled {
+                prewarm(loader)
+            }
         }
+        task = next
+        return next
     }
 
     func cancel() {
@@ -211,35 +267,54 @@ final class ForkSenseVoiceDownload {
         fraction = nil
     }
 
-    /// Turns the lab off and deletes the files once any download has stopped; the model reads
-    /// as removed at once.
-    func remove() {
+    /// Turns the lab off and deletes the files once any download and load have stopped.
+    func remove() -> Task<Void, Never> {
         cancel()
         ForkSenseVoice.isEnabled = false
-        SpeechModelStore.clearComplete(ForkSenseVoice.directory)
+        let current = generation
         let previous = task
-        task = Task {
+        let next = Task {
             await previous?.value
-            try? FileManager.default.removeItem(at: ForkSenseVoice.directory)
+            await loader.beginFileChange()
+            let directory = ForkSenseVoice.directory
+            SpeechModelStore.clearComplete(directory)
+            if (try? FileManager.default.removeItem(at: directory)) != nil {
+                ForkSenseVoice.note(ForkSenseVoice.Record(event: "removed", detail: "explicit"))
+            }
+            await loader.endFileChange()
+            if generation == current { task = nil }
         }
+        task = next
+        return next
     }
 
     /// FluidAudio's download reports 0–50%, leaving the rest for a compile it doesn't do here.
-    nonisolated private static func download(progress: @escaping @Sendable (Double) -> Void) async throws {
+    nonisolated private static func download(using transfer: @escaping Transfer, progress: @escaping @Sendable (Double) -> Void) async throws {
+        try Task.checkCancellation()
         let reading = ProgressReading()
         SpeechModelStore.prepareRoot()
-        try await StallWatch.run(
-            limit: ParakeetTranscriber.downloadStallLimit,
-            progress: { reading.value },
-            operation: {
-                try await ModelHub.download(.senseVoiceSmall, to: SpeechModelStore.root, variant: SenseVoiceEncoderPrecision.int8.rawValue) { event in
-                    reading.value = event.fractionCompleted
-                    progress(min(1, event.fractionCompleted * 2))
-                }
+        let work = Task {
+            try await transfer { value in
+                reading.value = value
+                progress(min(1, value * 2))
             }
-        )
-        try Task.checkCancellation()
-        SpeechModelStore.markComplete(ForkSenseVoice.directory)
-        try? FileManager.default.removeItem(at: ForkSenseVoice.directory.appendingPathComponent(ModelNames.SenseVoice.encoderFile))
+        }
+        do {
+            try await StallWatch.run(
+                limit: ParakeetTranscriber.downloadStallLimit,
+                progress: { reading.value },
+                operation: { try await work.value }
+            )
+        } catch {
+            work.cancel()
+            _ = await work.result
+            throw error
+        }
+    }
+
+    nonisolated private static func transferModel(progress: @escaping @Sendable (Double) -> Void) async throws {
+        try await ModelHub.download(.senseVoiceSmall, to: SpeechModelStore.root, variant: SenseVoiceEncoderPrecision.int8.rawValue) { event in
+            progress(event.fractionCompleted)
+        }
     }
 }
