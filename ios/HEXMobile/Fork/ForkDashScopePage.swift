@@ -36,15 +36,6 @@ struct ForkDashScopePage: View {
         }
         .preferredColorScheme(.dark)
         .onAppear(perform: reload)
-        .confirmationDialog("刪除 Qwen 的 API 金鑰？", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("刪除金鑰", role: .destructive) {
-                Task {
-                    await ForkDashScopeRecognition().remove()
-                    keyText = ""
-                    reload()
-                }
-            }
-        }
     }
 
     // MARK: - Setup
@@ -97,7 +88,6 @@ struct ForkDashScopePage: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 50)
                 .background(HexTheme.bgContrast, in: Capsule())
-                .opacity(canSave ? 1 : 0.4)
             }
             .buttonStyle(.plain)
             .disabled(!canSave)
@@ -256,6 +246,15 @@ struct ForkDashScopePage: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("qwen-delete")
+            .confirmationDialog("刪除 Qwen 的 API 金鑰？", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                Button("刪除金鑰", role: .destructive) {
+                    Task {
+                        await ForkDashScopeRecognition().remove()
+                        keyText = ""
+                        reload()
+                    }
+                }
+            }
         }
     }
 
