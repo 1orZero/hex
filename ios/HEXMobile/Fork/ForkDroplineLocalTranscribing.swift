@@ -8,7 +8,8 @@ extension LocalTranscribing {
     nonisolated func transcribePreferringDropline(
         _ audioURL: URL,
         vocabulary: [String],
-        dashScope: ForkDashScopeRecognition = ForkDashScopeRecognition()
+        dashScope: ForkDashScopeRecognition = ForkDashScopeRecognition(),
+        dropline: ForkDroplineRecognition = ForkDroplineRecognition()
     ) async throws -> String {
         if dashScope.settings.isSelected {
             let result = try await dashScope.recognize(audioURL, hints: vocabulary, budget: .seconds(25)) {
@@ -21,7 +22,7 @@ extension LocalTranscribing {
                 return text
             }
         }
-        let result = try await ForkDroplineRecognition().recognize(audioURL, hints: vocabulary) {
+        let result = try await dropline.recognize(audioURL, hints: vocabulary) {
             try await self.transcribe(audioURL, vocabulary: vocabulary)
         }
         switch result {

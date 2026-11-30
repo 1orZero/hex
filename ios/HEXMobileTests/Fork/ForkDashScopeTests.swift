@@ -566,10 +566,15 @@ final class ForkDashScopeTests: XCTestCase {
 
     // MARK: - transcribePreferringDropline
 
+    /// Dropline with its own empty settings and secrets, so these tests never read the device's.
+    private var unconfiguredDropline: ForkDroplineRecognition {
+        ForkDroplineRecognition(settings: ForkDroplineSettings(defaults: defaults), secrets: FakeDroplineSecrets())
+    }
+
     func testTheSelectedQwenAnswersInsteadOfTheLocalEngine() async throws {
         serveAnswer("qa-heard")
         let local = QwenRoutingTranscriber()
-        let text = try await local.transcribePreferringDropline(URL(fileURLWithPath: "/qa.wav"), vocabulary: [], dashScope: makeRecognition())
+        let text = try await local.transcribePreferringDropline(URL(fileURLWithPath: "/qa.wav"), vocabulary: [], dashScope: makeRecognition(), dropline: unconfiguredDropline)
         XCTAssertEqual(text, "qa-heard")
         let calls = await local.calls
         XCTAssertEqual(calls, 0)
@@ -579,7 +584,7 @@ final class ForkDashScopeTests: XCTestCase {
         serveAnswer("")
         let local = QwenRoutingTranscriber()
         do {
-            _ = try await local.transcribePreferringDropline(URL(fileURLWithPath: "/qa.wav"), vocabulary: [], dashScope: makeRecognition())
+            _ = try await local.transcribePreferringDropline(URL(fileURLWithPath: "/qa.wav"), vocabulary: [], dashScope: makeRecognition(), dropline: unconfiguredDropline)
             XCTFail("expected no speech")
         } catch {
             XCTAssertTrue((error as? NoSpeechError)?.meansNoSpeech ?? false)
@@ -590,7 +595,7 @@ final class ForkDashScopeTests: XCTestCase {
 
     func testWithoutQwenSelectedTheLocalEngineTranscribes() async throws {
         let local = QwenRoutingTranscriber()
-        let text = try await local.transcribePreferringDropline(URL(fileURLWithPath: "/qa.wav"), vocabulary: [], dashScope: makeRecognition(selected: false))
+        let text = try await local.transcribePreferringDropline(URL(fileURLWithPath: "/qa.wav"), vocabulary: [], dashScope: makeRecognition(selected: false), dropline: unconfiguredDropline)
         XCTAssertEqual(text, "qa-local")
         let calls = await local.calls
         XCTAssertEqual(calls, 1)
