@@ -32,7 +32,7 @@ whoever resolves a tag merge knows what to keep.
 | `ios/HEXKeyboard/KeyboardSpeech.swift` | `transcribe(_:hints:)`: the same `if let threeLanguage = …` block before the `// Labs › Two-language dictation` comment, returning the dictation language with the text (4 lines) | The same for the keyboard's own Apple Speech dictation. |
 | `ios/HEXKeyboard/KeyboardLiveDictation.swift` | `resolve()`: `if let three = await ForkThreeLanguageLiveWords.source(for: picked, sampleRate: rate), !self.stopped { self.attach(three); return }` after `guard let self, !self.stopped else { return }` in the lookup task (1 line) | While three-language dictation applies, the keyboard's live words come from `ForkThreeLanguageLiveWords` instead of one recogniser in the dictation language. |
 | `ios/HEXKeyboard/KeyboardLiveDictation.swift` | `resolve()`: `if let source = ForkDashScopeLiveWords.source(sampleRate: sampleRate) { attach(source); return }` before the Dropline line (1 line) | While Qwen is selected, the keyboard's live words are DashScope's streaming results. |
-| `ios/HEXKeyboard/KeyboardParakeet.swift` | `KeyboardTranscription.transcribe(_:hints:audioSeconds:)`: `if let qwen = try await ForkKeyboardDashScope.transcribe(url, hints: hints) { return qwen }` before the Dropline line (1 line) | The keyboard's own dictation: Qwen first, the local engines when it isn't selected or fails. |
+| `ios/HEXKeyboard/KeyboardParakeet.swift` | `KeyboardTranscription.transcribe(_:hints:audioSeconds:)`: `if let qwen = try await ForkKeyboardDashScope.transcribe(url, hints: hints) { noteLanguage(qwen.1); return qwen }` before the Dropline line (1 line) | The keyboard's own dictation: Qwen first, the local engines when it isn't selected or fails. `noteLanguage` tells Translate what I say the dictation language, as the Parakeet and Apple paths do. |
 | `ios/HEXKeyboard/KeyboardParakeet.swift` | `warmUp(memoryWarned:)`: `if ForkDashScopeSettings().isSelected { return }` after the Dropline line (1 line) | The keyboard doesn't load Parakeet while Qwen is selected. |
 | `ios/HEXMobile/ContentView.swift` | `homeView`: `ForkDashScopeSettingsCard()` and a blank line after `ForkDroplineSettingsCard()` | Opens Qwen's settings page. |
 
@@ -145,19 +145,23 @@ on its home card's page. Only the streaming model `qwen-audio-3.1-asr-flash-mess
   vocabulary ID, disfluency removal, last fallback). The key is a Keychain generic password (service
   `anomaly.hex.fork.dashscope`, account `api-key`, access group the App Group, after first unlock), so the keyboard
   reads it with Full Access. Settings never show the key.
-- Vocabulary: super words (weight 50, at most 50), the iPhone's whole list, all of the Mac's terms
-  (`fork-mac-vocabulary.json`, beyond the list's 90), then the caller's recognition hints, whatever the Custom
-  vocabulary switch says; weight 5, at most 2,000, sent as `parameters.vocabulary`. No text before the cursor and
-  no sounds-like aliases are sent.
+- Vocabulary: super words (weight 50, at most 50; separated by commas or any line break), the iPhone's whole list,
+  all of the Mac's terms (`fork-mac-vocabulary.json`, beyond the list's 90, with the iPhone list's length and
+  size checks), then the caller's recognition hints, whatever the Custom vocabulary switch says; weight 5, at most
+  2,000, sent as `parameters.vocabulary`. The keyboard's live task gets the same hints as its final text
+  (`ForkDashScopeLiveWords.dictationHints`). No text before the cursor and no sounds-like aliases are sent.
 - While recording (keyboard, Show what I say or Type as I speak on), the capture's audio goes out as 16 kHz s16le on
   one WebSocket opened by the first audio (queued until `task-started`, 10 s to start). Ended sentences are settled
   words, the sentence being said is tentative, both converted to Traditional Chinese
   (`ForkDroplineClient.traditionalChinese`). The keyboard doesn't load Parakeet or start Apple's live recogniser.
-- When the capture stops the task gets `finish-task` and is parked (`ForkDashScopeHandoff`, taken within 5 s,
-  dropped after 15 s). The final text waits for that same task, so the recording isn't sent again. If the task
-  didn't hear the whole recording, or failed with a timeout, network error, bad response or other HTTP status,
-  the whole recording goes out once on a new task as Ogg Opus (3,200-byte frames). A refused key (401/403), a 429
-  and a task-failed event aren't resent.
+- When the capture stops the task gets `finish-task` and is parked (`ForkDashScopeHandoff`, one slot, taken within
+  5 s, dropped after 15 s) with an ID of the audio it was given (`ForkDashScopeRecordingID`: frame count and the
+  first second of samples, the same bytes the keyboard writes to the recording's file). The final text takes the
+  parked task only for a recording with the same ID, so a cancelled dictation's text never lands in the next one.
+  It waits for that same task, so the recording isn't sent again. If the task didn't hear the whole recording, or
+  failed with a timeout, network error, bad response or other HTTP status, the parked task is cancelled and the
+  whole recording goes out once on a new task as Ogg Opus (3,200-byte frames). A refused key (401/403), a 429 and a
+  task-failed event aren't resent.
 - With both switches off nothing connects while recording; the recording goes out in one piece when it stops.
 - The app's dictations (Dictate, action button, control center, Siri, keyboard handoffs) send the whole recording
   after it stops (25 s in total; the keyboard has 20 s), through `transcribePreferringDropline`.
@@ -166,6 +170,8 @@ on its home card's page. Only the streaming model `qwen-audio-3.1-asr-flash-mess
   behaves as without Qwen and hands the dictation to Hex, whose dictation uses Qwen.
 - Logs (`fork-dashscope`) hold timings, byte counts, character counts and failure names, never the key, the
   words, the vocabulary or DashScope's error messages.
+- Cancelling a run (a dictation that is cancelled) ends it with `CancellationError`: no fallback is recorded and the
+  local engine doesn't run.
 
 ## Vocabulary link
 

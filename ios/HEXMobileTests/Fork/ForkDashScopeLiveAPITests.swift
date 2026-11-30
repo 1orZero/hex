@@ -75,9 +75,9 @@ final class ForkDashScopeLiveAPITests: XCTestCase {
             if firstWords == nil, !transcript.isEmpty { firstWords = Date() }
         }
 
+        let audio = try samples()
         let before = footprint()
         var peak = before
-        let audio = try samples()
         let started = Date()
         var offset = 0
         while offset < audio.count {

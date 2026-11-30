@@ -5,9 +5,13 @@ extension LocalTranscribing {
     /// (`ForkDroplineRecognition`) or Qwen (`ForkDashScopeRecognition`): the selected provider,
     /// this engine otherwise and on any provider failure. An empty answer means it heard no
     /// speech.
-    nonisolated func transcribePreferringDropline(_ audioURL: URL, vocabulary: [String]) async throws -> String {
-        if ForkDashScopeSettings().isSelected {
-            let result = try await ForkDashScopeRecognition().recognize(audioURL, hints: vocabulary, budget: .seconds(25)) {
+    nonisolated func transcribePreferringDropline(
+        _ audioURL: URL,
+        vocabulary: [String],
+        dashScope: ForkDashScopeRecognition = ForkDashScopeRecognition()
+    ) async throws -> String {
+        if dashScope.settings.isSelected {
+            let result = try await dashScope.recognize(audioURL, hints: vocabulary, budget: .seconds(25)) {
                 try await self.transcribe(audioURL, vocabulary: vocabulary)
             }
             switch result {

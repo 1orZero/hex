@@ -112,6 +112,7 @@ final class ForkDashScopeTests: XCTestCase {
             ForkDashScopeSettings.superWords(from: " qa-a,qa-b，qa-c、qa-d\nQA-A ,, qa-e "),
             ["qa-a", "qa-b", "qa-c", "qa-d", "qa-e"]
         )
+        XCTAssertEqual(ForkDashScopeSettings.superWords(from: "qa-a\r\nqa-b\u{2028}qa-c\rqa-d"), ["qa-a", "qa-b", "qa-c", "qa-d"])
         let many = (1...80).map { "qa-word-\($0)" }.joined(separator: ",")
         XCTAssertEqual(ForkDashScopeSettings.superWords(from: many).count, 50)
         XCTAssertEqual(ForkDashScopeSettings.superWords(from: many).first, "qa-word-1")
@@ -149,6 +150,29 @@ final class ForkDashScopeTests: XCTestCase {
         XCTAssertTrue(words.all.contains("qa-mac-120"))
         XCTAssertEqual(Array(words.all.suffix(2)), ["qa-hint", "qa-learned"])
         XCTAssertEqual(words.all.count, 2 + 2 + 120 + 2)
+    }
+
+    func testMacTermsPassTheIPhoneListsLengthAndSizeChecks() throws {
+        let tooLong = String(repeating: "a", count: CustomVocabularySettings.maxTermLength + 1)
+        let longest = String(repeating: "b", count: CustomVocabularySettings.maxTermLength)
+        let mac = try writeMacCopy(["qa-mac-1", tooLong, "x", " - ", "  ", longest, "qa-mac-2"])
+        let words = ForkDashScopeVocabulary.words(
+            hints: [],
+            settings: settings,
+            vocabulary: CustomVocabularySettings(defaults: defaults),
+            macCopy: mac
+        )
+        XCTAssertEqual(words.all, ["qa-mac-1", longest, "qa-mac-2"])
+    }
+
+    @MainActor
+    func testTheKeyboardsLiveWordsGetTheHintsTheFinalTextGets() {
+        let vocabulary = CustomVocabularySettings(defaults: defaults)
+        vocabulary.isEnabled = true
+        vocabulary.terms = ["qa-phone-1", "qa-phone-2"]
+        XCTAssertEqual(ForkDashScopeLiveWords.dictationHints(vocabulary: vocabulary, corrections: { [] }), ["qa-phone-1", "qa-phone-2"])
+        vocabulary.isEnabled = false
+        XCTAssertEqual(ForkDashScopeLiveWords.dictationHints(vocabulary: vocabulary, corrections: { [] }), [])
     }
 
     func testWordsWithoutAMacCopy() {
@@ -379,9 +403,19 @@ final class ForkDashScopeTests: XCTestCase {
 
     func testRemoveDeletesTheKeyAndEverySetting() async {
         let recognition = makeRecognition()
+        settings.language = .en
+        settings.superWordsText = "qa-hot"
+        settings.vocabularyID = "vocab-qa"
+        settings.disfluencyRemoval = true
+        settings.host = "ws-qa1.cn-beijing.maas.aliyuncs.com"
         await recognition.remove()
         XCTAssertNil(secrets.stored)
         XCTAssertFalse(settings.isEnabled)
+        XCTAssertEqual(settings.language, .auto)
+        XCTAssertEqual(settings.superWords, [])
+        XCTAssertEqual(settings.vocabularyID, "")
+        XCTAssertFalse(settings.disfluencyRemoval)
+        XCTAssertEqual(settings.host, ForkDashScopeSettings.defaultHost)
     }
 
     private func assertNothingStored(file: StaticString = #filePath, line: UInt = #line) {
@@ -509,6 +543,71 @@ final class ForkDashScopeTests: XCTestCase {
             XCTAssertTrue(error is CancellationError)
         }
         XCTAssertNil(settings.lastFallback)
+    }
+
+    func testCancellingARunGivesItsWaitersACancellationNotANetworkFailure() async {
+        let run = ForkDashScopeRun(socket: connector.socket, clock: clock) { _ in "{}" }
+        await run.start()
+        let waiting = Task { try await run.result() }
+        await run.cancel()
+        do {
+            _ = try await waiting.value
+            XCTFail("expected cancellation")
+        } catch {
+            XCTAssertTrue(error is CancellationError)
+        }
+        do {
+            _ = try await run.result()
+            XCTFail("expected cancellation")
+        } catch {
+            XCTAssertTrue(error is CancellationError)
+        }
+    }
+
+    // MARK: - transcribePreferringDropline
+
+    func testTheSelectedQwenAnswersInsteadOfTheLocalEngine() async throws {
+        serveAnswer("qa-heard")
+        let local = QwenRoutingTranscriber()
+        let text = try await local.transcribePreferringDropline(URL(fileURLWithPath: "/qa.wav"), vocabulary: [], dashScope: makeRecognition())
+        XCTAssertEqual(text, "qa-heard")
+        let calls = await local.calls
+        XCTAssertEqual(calls, 0)
+    }
+
+    func testAnEmptyQwenAnswerEndsAsNoSpeechWithoutTheLocalEngine() async {
+        serveAnswer("")
+        let local = QwenRoutingTranscriber()
+        do {
+            _ = try await local.transcribePreferringDropline(URL(fileURLWithPath: "/qa.wav"), vocabulary: [], dashScope: makeRecognition())
+            XCTFail("expected no speech")
+        } catch {
+            XCTAssertTrue((error as? NoSpeechError)?.meansNoSpeech ?? false)
+        }
+        let calls = await local.calls
+        XCTAssertEqual(calls, 0)
+    }
+
+    func testWithoutQwenSelectedTheLocalEngineTranscribes() async throws {
+        let local = QwenRoutingTranscriber()
+        let text = try await local.transcribePreferringDropline(URL(fileURLWithPath: "/qa.wav"), vocabulary: [], dashScope: makeRecognition(selected: false))
+        XCTAssertEqual(text, "qa-local")
+        let calls = await local.calls
+        XCTAssertEqual(calls, 1)
+        XCTAssertEqual(connector.connects, 0)
+    }
+}
+
+private actor QwenRoutingTranscriber: LocalTranscribing {
+    nonisolated let engine: DictationEngine = .appleSpeech
+    let languageName = "English"
+    private(set) var calls = 0
+
+    func prepare(progressHandler: @escaping @Sendable (ModelPreparationProgress) -> Void) async throws {}
+
+    func transcribe(_ audioURL: URL) async throws -> String {
+        calls += 1
+        return "qa-local"
     }
 }
 

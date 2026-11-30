@@ -25,8 +25,8 @@ nonisolated enum ForkDashScopeVocabulary {
     }
 
     /// In this order: the super words, the iPhone's whole list (whatever the Custom vocabulary
-    /// switch says), all of the Mac's terms (the iPhone's list holds only the first 90),
-    /// then `hints` (the caller's recognition hints, with the words Hex learned).
+    /// switch says), all of the Mac's terms (the iPhone's list holds only the first 90; they
+    /// pass the iPhone list's length and size checks), then `hints` (the caller's recognition hints, with the words Hex learned).
     static func words(
         hints: [String],
         settings: ForkDashScopeSettings = ForkDashScopeSettings(),
@@ -37,9 +37,13 @@ nonisolated enum ForkDashScopeVocabulary {
         let mac = macCopy
             .flatMap { try? Data(contentsOf: $0) }
             .flatMap { try? JSONDecoder().decode(MacCopy.self, from: $0).terms } ?? []
+        let macTerms = mac.filter {
+            let term = $0.trimmingCharacters(in: .whitespacesAndNewlines)
+            return term.count <= CustomVocabularySettings.maxTermLength && VocabularySpelling.normalizedKey(term).count >= 2
+        }
         var seen: Set<String> = []
         var all: [String] = []
-        for word in superWords + vocabulary.terms + mac + hints {
+        for word in superWords + vocabulary.terms + macTerms + hints {
             let word = word.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !word.isEmpty, seen.insert(word.lowercased()).inserted else { continue }
             all.append(word)

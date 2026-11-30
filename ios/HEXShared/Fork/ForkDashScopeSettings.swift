@@ -101,7 +101,7 @@ nonisolated struct ForkDashScopeSettings: @unchecked Sendable {
     static func superWords(from text: String) -> [String] {
         var seen: Set<String> = []
         var words: [String] = []
-        for part in text.split(whereSeparator: { ",，、\n".contains($0) }) {
+        for part in text.split(whereSeparator: { ",，、".contains($0) || $0.isNewline }) {
             let word = part.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !word.isEmpty, seen.insert(word.lowercased()).inserted else { continue }
             words.append(word)

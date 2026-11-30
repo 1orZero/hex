@@ -4,7 +4,7 @@ import SwiftUI
 /// its settings page.
 struct ForkDashScopeSettingsCard: View {
     @State private var hasKey = false
-    @State private var isEnabled = false
+    @State private var isSelected = false
 
     var body: some View {
         SettingsCard {
@@ -40,11 +40,11 @@ struct ForkDashScopeSettingsCard: View {
 
     private var status: String {
         guard hasKey else { return "新增" }
-        return isEnabled ? "使用中" : "已關閉"
+        return isSelected ? "使用中" : "已關閉"
     }
 
     private func reload() {
         hasKey = ForkDashScopeKeychain().apiKey() != nil
-        isEnabled = ForkDashScopeSettings().isEnabled
+        isSelected = ForkDashScopeSettings().isSelected
     }
 }

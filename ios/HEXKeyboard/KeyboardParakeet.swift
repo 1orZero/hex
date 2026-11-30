@@ -420,7 +420,7 @@ private nonisolated final class FootprintPeak: @unchecked Sendable {
 @available(iOS 26.0, *)
 enum KeyboardTranscription {
     static func transcribe(_ url: URL, hints: [String], audioSeconds: Double) async throws -> (String, SpeechLanguage, String) {
-        if let qwen = try await ForkKeyboardDashScope.transcribe(url, hints: hints) { return qwen }
+        if let qwen = try await ForkKeyboardDashScope.transcribe(url, hints: hints) { noteLanguage(qwen.1); return qwen }
         if let dropline = try await ForkKeyboardDropline.transcribe(url, hints: hints) { return dropline }
         if let parakeet = await KeyboardParakeet.shared.transcribe(url, audioSeconds: audioSeconds) {
             noteLanguage(parakeet.language)

@@ -22,13 +22,44 @@ extension ForkDashScopeAnswer {
     }
 }
 
+/// Which recording a stream of audio is: its length in frames and its first second of samples.
+/// The live words get the same PCM bytes, in the same order, that the keyboard writes to the
+/// recording's WAV file, so the two sides of a recording compute the same value, and no other
+/// recording (one cancelled before, one made after) does.
+nonisolated struct ForkDashScopeRecordingID: Equatable, Sendable {
+    static let headFrames = 16_000
+
+    var frames: Int64
+    /// 16-bit samples as written, at most `headFrames` frames.
+    var head: Data
+
+    init(frames: Int64, head: Data) {
+        self.frames = frames
+        self.head = head
+    }
+
+    /// Nil when the file can't be read or holds no audio.
+    init?(fileAt url: URL) {
+        guard let file = try? AVAudioFile(forReading: url, commonFormat: .pcmFormatInt16, interleaved: true),
+              file.length > 0 else { return nil }
+        let count = AVAudioFrameCount(min(Int64(Self.headFrames), file.length))
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: count),
+              (try? file.read(into: buffer, frameCount: count)) != nil,
+              let samples = buffer.int16ChannelData?[0] else { return nil }
+        frames = file.length
+        head = Data(bytes: samples, count: Int(buffer.frameLength) * Int(buffer.format.channelCount) * 2)
+    }
+}
+
 /// The final text of a recording whose audio went to DashScope while it was made: parked when
-/// the live words stop, taken by the transcription that follows.
+/// the live words stop, taken by the transcription of the same recording.
 nonisolated final class ForkDashScopeHandoff: @unchecked Sendable {
     struct Parked {
         let answer: Task<ForkDashScopeAnswer, Error>
         /// How much audio the task was given.
         let fedSeconds: Double
+        /// The audio the task was given, to tell which recording it belongs to.
+        let recording: ForkDashScopeRecordingID
         let at: ContinuousClock.Instant
     }
 
@@ -61,13 +92,11 @@ nonisolated final class ForkDashScopeHandoff: @unchecked Sendable {
         old.1?.cancel()
     }
 
-    func take(maxAge: Duration = ForkDashScopeHandoff.maxAge, now: ContinuousClock.Instant = .now) -> Parked? {
-        let (taken, expiry) = lock.withLock { () -> (Parked?, Task<Void, Never>?) in
-            defer { parked = nil; expiryTask = nil }
-            return (parked, expiryTask)
-        }
-        expiry?.cancel()
-        guard let taken, taken.at.duration(to: now) <= maxAge else {
+    /// The parked answer when it belongs to `recording` and is fresh; otherwise it is cancelled
+    /// and dropped (a recording that was cancelled leaves one nobody wants).
+    func take(matching recording: ForkDashScopeRecordingID?, maxAge: Duration = ForkDashScopeHandoff.maxAge, now: ContinuousClock.Instant = .now) -> Parked? {
+        let taken = remove()
+        guard let taken, taken.recording == recording, taken.at.duration(to: now) <= maxAge else {
             taken?.answer.cancel()
             return nil
         }
@@ -75,7 +104,16 @@ nonisolated final class ForkDashScopeHandoff: @unchecked Sendable {
     }
 
     func clear() {
-        _ = take(maxAge: .zero, now: .now + .seconds(1))
+        remove()?.answer.cancel()
+    }
+
+    private func remove() -> Parked? {
+        let (taken, expiry) = lock.withLock { () -> (Parked?, Task<Void, Never>?) in
+            defer { parked = nil; expiryTask = nil }
+            return (parked, expiryTask)
+        }
+        expiry?.cancel()
+        return taken
     }
 }
 
@@ -149,17 +187,18 @@ nonisolated struct ForkDashScopeRecognition: Sendable {
     }
 
     private func finalText(_ url: URL, hints: [String], started: ContinuousClock.Instant, budget: Duration) async throws -> ForkDashScopeAnswer {
-        if let parked = handoff.take(), let length = seconds(url), parked.fedSeconds >= length - Self.handoffSlack {
-            Self.log.info("Qwen handoff, fed \(Int(parked.fedSeconds)) s of \(Int(length)) s")
-            do {
-                return try await withTaskCancellationHandler {
-                    try await forkDashScope(within: budget - started.duration(to: .now), clock: clock) { try await parked.answer.value }
-                } onCancel: {
-                    parked.answer.cancel()
+        if let parked = handoff.take(matching: ForkDashScopeRecordingID(fileAt: url)) {
+            if let length = seconds(url), parked.fedSeconds >= length - Self.handoffSlack {
+                Self.log.info("Qwen handoff, fed \(Int(parked.fedSeconds)) s of \(Int(length)) s")
+                do {
+                    return try await forkDashScope(within: budget - started.duration(to: .now), clock: clock) {
+                        try await withTaskCancellationHandler { try await parked.answer.value } onCancel: { parked.answer.cancel() }
+                    }
+                } catch let failure as ForkDashScopeFailure where !failure.resendCannotHelp {
+                    Self.log.info("Qwen handoff failed (\(failure.reason, privacy: .public)); resending the recording")
                 }
-            } catch let failure as ForkDashScopeFailure where !failure.resendCannotHelp {
-                Self.log.info("Qwen handoff failed (\(failure.reason, privacy: .public)); resending the recording")
             }
+            parked.answer.cancel()
         }
         return try await resend(url, hints: hints, within: budget - started.duration(to: .now))
     }

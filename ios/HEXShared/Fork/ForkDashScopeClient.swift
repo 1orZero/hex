@@ -185,7 +185,7 @@ actor ForkDashScopeRun {
     private let runTask: @Sendable (String) -> String
     private var sentences = ForkDashScopeSentences()
     private var started = false
-    private var outcome: Result<ForkDashScopeAnswer, ForkDashScopeFailure>?
+    private var outcome: Result<ForkDashScopeAnswer, any Error>?
     private var waiters: [UUID: CheckedContinuation<ForkDashScopeAnswer, Error>] = [:]
     private var startWaiters: [CheckedContinuation<Bool, Never>] = []
     private var tasks: [Task<Void, Never>] = []
@@ -228,7 +228,7 @@ actor ForkDashScopeRun {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 if let outcome {
-                    continuation.resume(with: outcome.mapError { $0 })
+                    continuation.resume(with: outcome)
                 } else if Task.isCancelled {
                     continuation.resume(throwing: CancellationError())
                 } else {
@@ -242,7 +242,7 @@ actor ForkDashScopeRun {
 
     /// Ends the run without a result, for a caller that no longer wants it.
     func cancel() {
-        complete(.failure(.network))
+        finish(.failure(CancellationError()))
     }
 
     private func cancelWaiter(_ id: UUID) {
@@ -308,6 +308,10 @@ actor ForkDashScopeRun {
     }
 
     private func complete(_ result: Result<ForkDashScopeAnswer, ForkDashScopeFailure>) {
+        finish(result.mapError { $0 })
+    }
+
+    private func finish(_ result: Result<ForkDashScopeAnswer, any Error>) {
         guard outcome == nil else { return }
         outcome = result
         updateSink.finish()
@@ -316,7 +320,7 @@ actor ForkDashScopeRun {
         startWaiters = []
         let waiting = waiters
         waiters = [:]
-        waiting.values.forEach { $0.resume(with: result.mapError { $0 }) }
+        waiting.values.forEach { $0.resume(with: result) }
         tasks.forEach { $0.cancel() }
         socket.close()
     }

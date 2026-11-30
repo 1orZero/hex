@@ -11,13 +11,27 @@ enum ForkDashScopeLiveWords {
     static func source(
         sampleRate: Double,
         recognition: ForkDashScopeRecognition = ForkDashScopeRecognition(),
-        hints: [String] = []
+        hints: [String]? = nil
     ) -> ForkDashScopeLiveTranscriber? {
         guard recognition.settings.isSelected, recognition.apiKey != nil else { return nil }
+        let hints = hints ?? dictationHints()
         let transcriber = ForkDashScopeLiveTranscriber(sampleRate: sampleRate) {
             recognition.makeRun(format: "pcm", hints: hints)
         }
         return transcriber.isUsable ? transcriber : nil
+    }
+
+    /// What the keyboard's final transcription is given (`Preferences.recognitionHints`): the
+    /// vocabulary and the meant words of the learned fixes, so the live words and a resend
+    /// hear the same list.
+    static func dictationHints(
+        vocabulary: CustomVocabularySettings = CustomVocabularySettings(),
+        corrections: () -> [DictationCorrection] = {
+            let language = LanguageLearning.dictationCode(LanguageSettings().effectiveDictationLanguage)
+            return TypingJournal.sharedIfEnabled()?.dictationCorrections(language: language) ?? []
+        }
+    ) -> [String] {
+        DictationCorrections.recognitionHints(vocabulary: vocabulary.activeTerms, corrections: corrections())
     }
 }
 
@@ -39,6 +53,8 @@ final class ForkDashScopeLiveTranscriber: LiveTranscriptSource {
     private let passesThrough: Bool
     private var run: ForkDashScopeRun?
     private var samples = 0
+    private var frames: Int64 = 0
+    private var head = Data()
     private var stopped = false
     private var failed = false
     private var watchers: [Task<Void, Never>] = []
@@ -60,6 +76,9 @@ final class ForkDashScopeLiveTranscriber: LiveTranscriptSource {
 
     func append(_ pcm: Data) {
         guard !stopped, !failed, isUsable, pcm.count >= 2 else { return }
+        let whole = pcm.prefix(pcm.count - pcm.count % 2)
+        frames += Int64(whole.count / 2)
+        head.append(whole.prefix(max(0, ForkDashScopeRecordingID.headFrames * 2 - head.count)))
         let audio: Data
         if let resampler {
             let converted = resampler.convert(pcm)
@@ -93,7 +112,7 @@ final class ForkDashScopeLiveTranscriber: LiveTranscriptSource {
                 throw error
             }
         }
-        handoff.park(.init(answer: answer, fedSeconds: fed, at: .now))
+        handoff.park(.init(answer: answer, fedSeconds: fed, recording: .init(frames: frames, head: head), at: .now))
     }
 
     private func open() -> ForkDashScopeRun? {

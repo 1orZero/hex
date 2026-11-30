@@ -64,6 +64,9 @@ struct ForkDashScopePage: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .fieldStyle(isInvalid: hostError != nil)
+                    .onChange(of: host) { _, value in
+                        hostError = ForkDashScopeHost.isBeijing(ForkDashScopeHost.normalized(value)) ? nil : ForkDashScopeSetupError.invalidHost.message
+                    }
                     .accessibilityIdentifier("qwen-host")
                     error(hostError)
                 }
