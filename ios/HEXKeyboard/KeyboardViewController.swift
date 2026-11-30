@@ -203,7 +203,6 @@ final class KeyboardViewController: UIInputViewController {
         // keyboard does, and iOS gives up on a keyboard slow to draw.
         let autoStart = DispatchWorkItem { [weak self] in
             self?.autoStartDictationIfPending()
-            if let self, self.isShown, self.hasFullAccess { ForkKeyboardSenseVoice.shared.warmUp(memoryWarned: self.memoryWarned) }
             // Settings › Dictation › Speech model in keyboard: last, and it loads off the main thread.
             // After a memory warning it loads nothing, and says so.
             if let self, self.isShown, self.hasFullAccess { KeyboardParakeet.shared.warmUp(memoryWarned: self.memoryWarned) }
@@ -788,7 +787,6 @@ final class KeyboardViewController: UIInputViewController {
             guard let self else { return }
             if url == self.viewModel.coldStartURL, case .opensHex(let reason?) = self.viewModel.route {
                 KeyboardSelfDictation().recordHandedToHex(reason)
-                ForkKeyboardSenseVoice.noteOpenedHex(reason)
             }
             ContainingAppOpener.open(url, from: self)
         }
@@ -1217,7 +1215,7 @@ final class KeyboardViewController: UIInputViewController {
         }
         let reason: KeyboardSelfDictation.Reason? = localDictation.isActive
             ? nil
-            : ForkKeyboardSenseVoice.warmRestartReason ?? KeyboardSelfDictation().handoffReason(
+            : KeyboardSelfDictation().handoffReason(
                 hasMemoryToStart: localDictation.hasMemoryToStart,
                 includeRecentHandoff: false
             )

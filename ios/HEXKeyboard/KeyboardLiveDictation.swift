@@ -114,7 +114,6 @@ final class KeyboardLiveDictation {
         resolving = Task { [weak self] in
             let settings = LanguageSettings()
             let picked = await AppleSpeechLanguages.resolve(settings: settings)
-            if let self, !self.stopped, ForkSenseVoiceLiveWords.take(language: picked?.identifier, sampleRate: rate, attach: self.attach, giveUp: self.giveUp) { return }
             var installed = false
             if let picked {
                 installed = await AssetInventory.status(forModules: [AppleSpeechModule(picked).module]) == .installed
