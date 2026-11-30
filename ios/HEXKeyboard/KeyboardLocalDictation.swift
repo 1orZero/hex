@@ -390,7 +390,6 @@ final class KeyboardLocalDictation {
             break
         }
         KeyboardParakeet.shared.handleMemoryWarning()
-        ForkKeyboardSenseVoice.shared.handleMemoryWarning()
         guard !isActive else { return }
         let current = capture
         capture = nil
