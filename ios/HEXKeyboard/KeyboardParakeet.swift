@@ -78,6 +78,7 @@ final class KeyboardParakeet {
             KeyboardParakeetSettings().recordKeyboardLimit(measured.footprint + measured.available)
         }
         if ForkDroplineSettings().isSelected { return }
+        if ForkDashScopeSettings().isSelected { return }
         // No model for this keyboard (`KeyboardParakeetPlan`): Hex reads the same plan and says
         // why itself (a limit under 131 MB, another language, nothing downloaded).
         guard let choice = Self.choice() else { return }
@@ -419,6 +420,7 @@ private nonisolated final class FootprintPeak: @unchecked Sendable {
 @available(iOS 26.0, *)
 enum KeyboardTranscription {
     static func transcribe(_ url: URL, hints: [String], audioSeconds: Double) async throws -> (String, SpeechLanguage, String) {
+        if let qwen = try await ForkKeyboardDashScope.transcribe(url, hints: hints) { noteLanguage(qwen.1); return qwen }
         if let dropline = try await ForkKeyboardDropline.transcribe(url, hints: hints) { return dropline }
         if let parakeet = await KeyboardParakeet.shared.transcribe(url, audioSeconds: audioSeconds) {
             noteLanguage(parakeet.language)

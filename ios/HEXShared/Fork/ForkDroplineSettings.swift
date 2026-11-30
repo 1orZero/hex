@@ -34,7 +34,10 @@ nonisolated struct ForkDroplineSettings: @unchecked Sendable {
 
     var isEnabled: Bool {
         get { defaults?.bool(forKey: Key.enabled) ?? false }
-        nonmutating set { defaults?.set(newValue, forKey: Key.enabled) }
+        nonmutating set {
+            if newValue { ForkDashScopeSettings(defaults: defaults).isEnabled = false }
+            defaults?.set(newValue, forKey: Key.enabled)
+        }
     }
 
     /// Dropline transcribes this iPhone's dictations: no other speech engine runs for them

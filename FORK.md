@@ -19,7 +19,7 @@ whoever resolves a tag merge knows what to keep.
 | Upstream file | Hook | Purpose |
 | --- | --- | --- |
 | `ios/HEXMobile/DictationController.swift` | `startRecording(...)`: `ForkDroplineRecognition.prepare()` after `let sharesHeard = …` | Opens the Dropline session as a recording starts (best effort). |
-| `ios/HEXMobile/DictationController.swift` | `finishRecording()`: `activeTranscriber.transcribe(` becomes `activeTranscriber.transcribePreferringDropline(` with the same arguments | The app's dictation-finish point: Dropline first, the local engine on failure. |
+| `ios/HEXMobile/DictationController.swift` | `finishRecording()`: `activeTranscriber.transcribe(` becomes `activeTranscriber.transcribePreferringDropline(` with the same arguments | The app's dictation-finish point: Dropline or Qwen first, the local engine on failure. |
 | `ios/HEXMobile/ContentView.swift` | `homeView`: `ForkDroplineSettingsCard()` and a blank line after the Settings pages card (`.padding(.top, 8)`) | Adds, selects, and deletes the provider. |
 | `ios/HEXKeyboard/KeyboardParakeet.swift` | `KeyboardTranscription.transcribe(_:hints:audioSeconds:)`: `if let dropline = try await ForkKeyboardDropline.transcribe(url, hints: hints) { return dropline }` as its first line | The keyboard's own dictation: Dropline first, the keyboard's local engines when Dropline isn't selected or fails. |
 | `ios/HEXKeyboard/KeyboardLiveDictation.swift` | `resolve()`: `if let source = ForkDroplineLiveWords.source(sampleRate: sampleRate) { attach(source); return }` as its first line (1 line) | While Dropline is selected, the keyboard's live words are Dropline's drafts (`ForkDroplineLiveTranscriber`) and Apple's speech recognition doesn't start. |
@@ -31,12 +31,22 @@ whoever resolves a tag merge knows what to keep.
 | `ios/HEXMobile/AppleSpeechTranscriber.swift` | `transcribe(_:vocabulary:)`: `if let threeLanguage = await ForkThreeLanguage.transcribe(…) { … }` before the `// Labs › Two-language dictation` comment (4 lines) | The app's Apple Speech dictation reads the recording in English, Cantonese, and Mandarin when three-language dictation applies, else runs upstream's Two-language and single-language paths unchanged. |
 | `ios/HEXKeyboard/KeyboardSpeech.swift` | `transcribe(_:hints:)`: the same `if let threeLanguage = …` block before the `// Labs › Two-language dictation` comment, returning the dictation language with the text (4 lines) | The same for the keyboard's own Apple Speech dictation. |
 | `ios/HEXKeyboard/KeyboardLiveDictation.swift` | `resolve()`: `if let three = await ForkThreeLanguageLiveWords.source(for: picked, sampleRate: rate), !self.stopped { self.attach(three); return }` after `guard let self, !self.stopped else { return }` in the lookup task (1 line) | While three-language dictation applies, the keyboard's live words come from `ForkThreeLanguageLiveWords` instead of one recogniser in the dictation language. |
+| `ios/HEXKeyboard/KeyboardLiveDictation.swift` | `resolve()`: `if let source = ForkDashScopeLiveWords.source(sampleRate: sampleRate) { attach(source); return }` before the Dropline line (1 line) | While Qwen is selected, the keyboard's live words are DashScope's streaming results. |
+| `ios/HEXKeyboard/KeyboardParakeet.swift` | `KeyboardTranscription.transcribe(_:hints:audioSeconds:)`: `if let qwen = try await ForkKeyboardDashScope.transcribe(url, hints: hints) { noteLanguage(qwen.1); return qwen }` before the Dropline line (1 line) | The keyboard's own dictation: Qwen first, the local engines when it isn't selected or fails. `noteLanguage` tells Translate what I say the dictation language, as the Parakeet and Apple paths do. |
+| `ios/HEXKeyboard/KeyboardParakeet.swift` | `warmUp(memoryWarned:)`: `if ForkDashScopeSettings().isSelected { return }` after the Dropline line (1 line) | The keyboard doesn't load Parakeet while Qwen is selected. |
+| `ios/HEXMobile/ContentView.swift` | `homeView`: `ForkDashScopeSettingsCard()` and a blank line after `ForkDroplineSettingsCard()` | Opens Qwen's settings page. |
 
 ## Fork-only files
 
 - `FORK.md`: this file.
 - `ios/HEXShared/Fork/`, `ios/HEXMobile/Fork/`, `ios/HEXKeyboard/Fork/`, and
   `ios/HEXMobileTests/ForkDropline*Tests.swift`: the Dropline private API provider.
+- `ios/HEXShared/Fork/ForkDashScope*.swift` (settings, requests, client, vocabulary, recognition, live words),
+  `ios/HEXKeyboard/Fork/ForkKeyboardDashScope.swift`, `ios/HEXMobile/Fork/ForkDashScopeSettingsCard.swift`,
+  `ios/HEXMobile/Fork/ForkDashScopePage.swift`, and `ios/HEXMobileTests/Fork/ForkDashScope*Tests.swift`: the Qwen
+  (DashScope Beijing) provider. `ios/HEXMobile/Fork/ForkDroplineLocalTranscribing.swift` and
+  `ios/HEXShared/Fork/ForkDroplineSettings.swift` also carry Qwen's app hook and the Qwen/Dropline exclusion.
+  Design: `docs/design/qwen-dashscope.pen`; plan: `docs/plans/ios-qwen-dashscope.md`.
 - `ios/HEXMobile/Fork/VocabularyLink.swift` and `ios/HEXMobileTests/Fork/VocabularyLinkTests.swift`: the
   vocabulary link.
 - `ios/HEXShared/Fork/ForkMacVocabulary.swift` and `ios/HEXMobileTests/Fork/ForkMacVocabularyTests.swift`:
@@ -120,6 +130,48 @@ While Dropline is selected, nothing else transcribes a dictation the keyboard re
   fails.
 - Unknown: whether Dropline writes each draft into the account's memory, and whether it counts
   the requests of one session as one dictation.
+
+## Qwen (DashScope Beijing)
+
+A second custom transcription provider, "Qwen（阿里雲百煉）", next to Dropline. The user enters their own
+DashScope API key and a Beijing host (`dashscope.aliyuncs.com` or `<workspace>.cn-beijing.maas.aliyuncs.com`)
+on its home card's page. Only the streaming model `qwen-audio-3.1-asr-flash-message` is used.
+
+- Saving first calls `GET /compatible-mode/v1/models` with the key (10 s, ephemeral session, free): only a 200
+  stores anything. 401/403 is "金鑰無效", a host outside Beijing is refused without a request, anything else is
+  "無法連線到 DashScope". Changing the host later repeats the check with the saved key. A saved key turns Qwen on
+  and Dropline off; turning either on turns the other off.
+- Settings are `fork.dashscope.*` in the App Group defaults (enabled, host, language, super words, precompiled
+  vocabulary ID, disfluency removal, last fallback). The key is a Keychain generic password (service
+  `anomaly.hex.fork.dashscope`, account `api-key`, access group the App Group, after first unlock), so the keyboard
+  reads it with Full Access. Settings never show the key.
+- Vocabulary: super words (weight 50, at most 50; separated by commas or any line break), the iPhone's whole list,
+  all of the Mac's terms (`fork-mac-vocabulary.json`, beyond the list's 90, with the iPhone list's length and
+  size checks), then the caller's recognition hints, whatever the Custom vocabulary switch says; weight 5, at most
+  2,000, sent as `parameters.vocabulary`. The keyboard's live task gets the same hints as its final text
+  (`ForkDashScopeLiveWords.dictationHints`). No text before the cursor and no sounds-like aliases are sent.
+- While recording (keyboard, Show what I say or Type as I speak on), the capture's audio goes out as 16 kHz s16le on
+  one WebSocket opened by the first audio (queued until `task-started`, 10 s to start). Ended sentences are settled
+  words, the sentence being said is tentative, both converted to Traditional Chinese
+  (`ForkDroplineClient.traditionalChinese`). The keyboard doesn't load Parakeet or start Apple's live recogniser.
+- When the capture stops the task gets `finish-task` and is parked (`ForkDashScopeHandoff`, one slot, taken within
+  5 s, dropped after 15 s) with an ID of the audio it was given (`ForkDashScopeRecordingID`: frame count and the
+  first second of samples, the same bytes the keyboard writes to the recording's file). The final text takes the
+  parked task only for a recording with the same ID, so a cancelled dictation's text never lands in the next one.
+  It waits for that same task, so the recording isn't sent again. If the task didn't hear the whole recording, or
+  failed with a timeout, network error, bad response or other HTTP status, the parked task is cancelled and the
+  whole recording goes out once on a new task as Ogg Opus (3,200-byte frames). A refused key (401/403), a 429 and a
+  task-failed event aren't resent.
+- With both switches off nothing connects while recording; the recording goes out in one piece when it stops.
+- The app's dictations (Dictate, action button, control center, Siri, keyboard handoffs) send the whole recording
+  after it stops (25 s in total; the keyboard has 20 s), through `transcribePreferringDropline`.
+- Any failure transcribes the same recording with the local engine and records "上次改用 Apple 辨識：<reason>"
+  in Settings. No network is a quick `network` failure. Without Full Access the keyboard sees no key, so it
+  behaves as without Qwen and hands the dictation to Hex, whose dictation uses Qwen.
+- Logs (`fork-dashscope`) hold timings, byte counts, character counts and failure names, never the key, the
+  words, the vocabulary or DashScope's error messages.
+- Cancelling a run (a dictation that is cancelled) ends it with `CancellationError`: no fallback is recorded and the
+  local engine doesn't run.
 
 ## Vocabulary link
 
