@@ -1,0 +1,231 @@
+import AVFAudio
+import Foundation
+import os
+
+nonisolated enum ForkDashScopeResult<Local: Sendable>: Sendable {
+    case dashScope(ForkDashScopeAnswer)
+    /// `fallback` is why Qwen wasn't used; nil when it isn't selected.
+    case local(Local, fallback: ForkDashScopeFailure?)
+}
+
+/// Qwen heard no speech: the dictation ends quietly with nothing inserted, as when a local
+/// engine hears none (`EmptyCapture.endsQuietly`), and the local engine doesn't run.
+nonisolated struct ForkDashScopeNoSpeech: NoSpeechError {
+    var meansNoSpeech: Bool { true }
+}
+
+extension ForkDashScopeAnswer {
+    /// `text`, or `ForkDashScopeNoSpeech` when it is empty.
+    func spokenText() throws -> String {
+        guard !text.isEmpty else { throw ForkDashScopeNoSpeech() }
+        return text
+    }
+}
+
+/// The final text of a recording whose audio went to DashScope while it was made: parked when
+/// the live words stop, taken by the transcription that follows.
+nonisolated final class ForkDashScopeHandoff: @unchecked Sendable {
+    struct Parked {
+        let answer: Task<ForkDashScopeAnswer, Error>
+        /// How much audio the task was given.
+        let fedSeconds: Double
+        let at: ContinuousClock.Instant
+    }
+
+    static let shared = ForkDashScopeHandoff()
+    /// A parked answer older than this belongs to another recording.
+    static let maxAge: Duration = .seconds(5)
+    /// A parked answer nobody takes (the dictation was cancelled) goes after this.
+    static let expiry: Duration = .seconds(15)
+
+    private let clock: any ForkDroplineClock
+    private let lock = NSLock()
+    private var parked: Parked?
+    private var expiryTask: Task<Void, Never>?
+
+    init(clock: any ForkDroplineClock = ForkDroplineSystemClock()) {
+        self.clock = clock
+    }
+
+    func park(_ new: Parked) {
+        let expiry = Task { [weak self, clock] in
+            try? await clock.sleep(for: Self.expiry)
+            guard !Task.isCancelled else { return }
+            self?.clear()
+        }
+        let old = lock.withLock { () -> (Parked?, Task<Void, Never>?) in
+            defer { parked = new; expiryTask = expiry }
+            return (parked, expiryTask)
+        }
+        old.0?.answer.cancel()
+        old.1?.cancel()
+    }
+
+    func take(maxAge: Duration = ForkDashScopeHandoff.maxAge, now: ContinuousClock.Instant = .now) -> Parked? {
+        let (taken, expiry) = lock.withLock { () -> (Parked?, Task<Void, Never>?) in
+            defer { parked = nil; expiryTask = nil }
+            return (parked, expiryTask)
+        }
+        expiry?.cancel()
+        guard let taken, taken.at.duration(to: now) <= maxAge else {
+            taken?.answer.cancel()
+            return nil
+        }
+        return taken
+    }
+
+    func clear() {
+        _ = take(maxAge: .zero, now: .now + .seconds(1))
+    }
+}
+
+/// Qwen's streaming model as a transcription provider: when it is selected, a finished
+/// recording's text comes from the task that heard it (or a new one when none did), and any
+/// failure transcribes the same file with the local engine, recording why in the App Group.
+nonisolated struct ForkDashScopeRecognition: Sendable {
+    /// The most audio a recording-so-far lets the handoff miss and still count as complete.
+    static let handoffSlack = 0.5
+    static let chunkBytes = 3_200
+
+    var settings = ForkDashScopeSettings()
+    var secrets: any ForkDashScopeSecretStore = ForkDashScopeKeychain()
+    var http: any ForkDroplineHTTP = ForkDroplineURLSession()
+    var connector: any ForkDashScopeConnecting = ForkDashScopeURLSessionConnector()
+    var clock: any ForkDroplineClock = ForkDroplineSystemClock()
+    var handoff: ForkDashScopeHandoff = .shared
+    var encode: @Sendable (URL) throws -> Data = { try ForkDroplineAudio.encodedRecording(at: $0) }
+    var seconds: @Sendable (URL) -> Double? = { url in
+        (try? AVAudioFile(forReading: url)).map { Double($0.length) / $0.fileFormat.sampleRate }
+    }
+
+    private static let log = Logger(subsystem: "anomaly.hex.mobile", category: "fork-dashscope")
+
+    var apiKey: String? { secrets.apiKey() }
+
+    /// A run for audio of `format`, or nil without a key and host.
+    func makeRun(format: String, hints: [String]) -> ForkDashScopeRun? {
+        guard let host = settings.host, let key = apiKey, let socket = try? connector.connect(host: host, key: key) else { return nil }
+        let words = ForkDashScopeVocabulary.words(hints: hints, settings: settings)
+        let settings = settings
+        return ForkDashScopeRun(socket: socket, clock: clock) {
+            ForkDashScopeRequests.runTask(taskID: $0, format: format, words: words, settings: settings)
+        }
+    }
+
+    /// Qwen when it is selected, else the local engine alone. Cancellation propagates; every
+    /// other Qwen failure falls back to `local` with the same recording.
+    @concurrent
+    func recognize<Local: Sendable>(
+        _ url: URL,
+        hints: [String],
+        budget: Duration,
+        local: @escaping @Sendable () async throws -> Local
+    ) async throws -> ForkDashScopeResult<Local> {
+        guard settings.isSelected else {
+            return .local(try await local(), fallback: nil)
+        }
+        let started = ContinuousClock.now
+        do {
+            guard apiKey != nil, settings.host != nil else { throw ForkDashScopeFailure.notConfigured }
+            let answer = try await finalText(url, hints: hints, started: started, budget: budget)
+            Self.log.info("Qwen answered in \(Self.milliseconds(since: started)) ms, \(answer.text.count) characters")
+            return .dashScope(answer)
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            let failure = error as? ForkDashScopeFailure ?? .network
+            settings.recordFallback(failure.reason, at: clock.now())
+            Self.log.error("Qwen failed (\(failure.reason, privacy: .public)); using the local engine")
+            return .local(try await local(), fallback: failure)
+        }
+    }
+
+    /// For a caller whose local engine runs after this returns (the keyboard): Qwen's answer, or
+    /// nil when it isn't selected or failed (the failure recorded as `recognize` does).
+    func answer(for url: URL, hints: [String], budget: Duration) async throws -> ForkDashScopeAnswer? {
+        switch try await recognize(url, hints: hints, budget: budget, local: {}) {
+        case .dashScope(let answer): answer
+        case .local: nil
+        }
+    }
+
+    private func finalText(_ url: URL, hints: [String], started: ContinuousClock.Instant, budget: Duration) async throws -> ForkDashScopeAnswer {
+        if let parked = handoff.take(), let length = seconds(url), parked.fedSeconds >= length - Self.handoffSlack {
+            Self.log.info("Qwen handoff, fed \(Int(parked.fedSeconds)) s of \(Int(length)) s")
+            do {
+                return try await withTaskCancellationHandler {
+                    try await forkDashScope(within: budget - started.duration(to: .now), clock: clock) { try await parked.answer.value }
+                } onCancel: {
+                    parked.answer.cancel()
+                }
+            } catch let failure as ForkDashScopeFailure where !failure.resendCannotHelp {
+                Self.log.info("Qwen handoff failed (\(failure.reason, privacy: .public)); resending the recording")
+            }
+        }
+        return try await resend(url, hints: hints, within: budget - started.duration(to: .now))
+    }
+
+    /// The whole recording on a new task, as Ogg Opus.
+    private func resend(_ url: URL, hints: [String], within limit: Duration) async throws -> ForkDashScopeAnswer {
+        let audio: Data
+        do {
+            audio = try encode(url)
+        } catch ForkDroplineFailure.tooLong {
+            throw ForkDashScopeFailure.tooLong
+        } catch {
+            throw ForkDashScopeFailure.encoding
+        }
+        try Task.checkCancellation()
+        guard let run = makeRun(format: "opus", hints: hints) else { throw ForkDashScopeFailure.notConfigured }
+        Self.log.info("Qwen resend, \(audio.count) bytes")
+        await run.start()
+        var offset = 0
+        while offset < audio.count {
+            run.send(audio.subdata(in: offset..<min(offset + Self.chunkBytes, audio.count)))
+            offset += Self.chunkBytes
+        }
+        run.finish()
+        do {
+            return try await withTaskCancellationHandler {
+                try await forkDashScope(within: limit, clock: clock) { try await run.result() }
+            } onCancel: {
+                Task { await run.cancel() }
+            }
+        } catch {
+            await run.cancel()
+            throw error
+        }
+    }
+
+    /// Saves the provider only after DashScope accepts the key on `host`.
+    func save(key: String, host: String) async throws {
+        let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        let host = ForkDashScopeHost.normalized(host)
+        guard ForkDashScopeHost.isBeijing(host) else { throw ForkDashScopeSetupError.invalidHost }
+        guard !key.isEmpty else { throw ForkDashScopeSetupError.invalidKey }
+        try await ForkDashScopeKeyCheck.check(host: host, key: key, http: http, clock: clock)
+        try secrets.saveAPIKey(key)
+        settings.host = host
+        settings.isEnabled = true
+    }
+
+    /// Moves to another host with the saved key, only after DashScope accepts the key there.
+    func updateHost(_ text: String) async throws {
+        let host = ForkDashScopeHost.normalized(text)
+        guard host != settings.host else { return }
+        guard ForkDashScopeHost.isBeijing(host) else { throw ForkDashScopeSetupError.invalidHost }
+        guard let key = apiKey else { throw ForkDashScopeSetupError.invalidKey }
+        try await ForkDashScopeKeyCheck.check(host: host, key: key, http: http, clock: clock)
+        settings.host = host
+    }
+
+    func remove() async {
+        secrets.deleteAPIKey()
+        settings.clear()
+        handoff.clear()
+    }
+
+    private static func milliseconds(since start: ContinuousClock.Instant) -> Int {
+        let (seconds, attoseconds) = start.duration(to: .now).components
+        return Int(seconds * 1000 + attoseconds / 1_000_000_000_000_000)
+    }
+}

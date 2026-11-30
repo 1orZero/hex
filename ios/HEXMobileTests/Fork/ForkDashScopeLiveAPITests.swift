@@ -1,0 +1,154 @@
+import Darwin
+import XCTest
+@testable import HEX
+
+/// Runs only with a real key: `TEST_RUNNER_DASHSCOPE_API_KEY` (and `TEST_RUNNER_DASHSCOPE_HOST`,
+/// `TEST_RUNNER_DASHSCOPE_LIVE_WAV`, a 16 kHz mono 16-bit WAV) reach the test without the prefix.
+/// It prints timings, character counts, usage and memory, never the key or the words.
+@MainActor
+final class ForkDashScopeLiveAPITests: XCTestCase {
+    private var suiteName = ""
+    private var defaults: UserDefaults!
+    private var key = ""
+    private var host = ""
+    private var wav = URL(fileURLWithPath: "/")
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        let environment = ProcessInfo.processInfo.environment
+        guard let apiKey = environment["DASHSCOPE_API_KEY"], !apiKey.isEmpty,
+              let path = environment["DASHSCOPE_LIVE_WAV"], !path.isEmpty else {
+            throw XCTSkip("no DASHSCOPE_API_KEY or DASHSCOPE_LIVE_WAV")
+        }
+        key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        host = ForkDashScopeHost.normalized(environment["DASHSCOPE_HOST"].flatMap { $0.isEmpty ? nil : $0 } ?? ForkDashScopeSettings.defaultHost)
+        wav = URL(fileURLWithPath: path)
+        suiteName = "qa-fork-dashscope-api-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)
+        let settings = ForkDashScopeSettings(defaults: defaults)
+        settings.host = host
+        settings.isEnabled = true
+    }
+
+    override func tearDown() {
+        defaults?.removePersistentDomain(forName: suiteName)
+        super.tearDown()
+    }
+
+    private func recognition(key: String? = nil, connector: any ForkDashScopeConnecting = ForkDashScopeURLSessionConnector(), handoff: ForkDashScopeHandoff = ForkDashScopeHandoff()) -> ForkDashScopeRecognition {
+        let secrets = FakeDashScopeSecrets()
+        secrets.stored = key ?? self.key
+        return ForkDashScopeRecognition(
+            settings: ForkDashScopeSettings(defaults: defaults),
+            secrets: secrets,
+            connector: connector,
+            handoff: handoff
+        )
+    }
+
+    private func samples() throws -> Data {
+        let data = try Data(contentsOf: wav)
+        let marker = try XCTUnwrap(data.range(of: Data("data".utf8)), "no data chunk")
+        return Data(data.suffix(from: marker.upperBound + 4))
+    }
+
+    private func footprint() -> Int {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        _ = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return Int(info.phys_footprint)
+    }
+
+    func testStreamingWhileRecordingThenTheHandoffGivesTheFinalText() async throws {
+        let handoff = ForkDashScopeHandoff()
+        let counting = CountingConnector()
+        let recognition = recognition(connector: counting, handoff: handoff)
+        let live = ForkDashScopeLiveTranscriber(sampleRate: 16_000, handoff: handoff) { recognition.makeRun(format: "pcm", hints: ["qa-Vercel", "Cloudflare"]) }
+        var updates = 0
+        var firstWords: Date?
+        live.onUpdate = { transcript in
+            updates += 1
+            if firstWords == nil, !transcript.isEmpty { firstWords = Date() }
+        }
+
+        let before = footprint()
+        var peak = before
+        let audio = try samples()
+        let started = Date()
+        var offset = 0
+        while offset < audio.count {
+            live.append(audio.subdata(in: offset..<min(offset + 3_200, audio.count)))
+            offset += 3_200
+            peak = max(peak, footprint())
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let stopped = Date()
+        live.stop()
+
+        let result = try await recognition.recognize(wav, hints: [], budget: .seconds(20)) { "qa-local" }
+        guard case .dashScope(let answer) = result else { return XCTFail("fell back to the local engine") }
+        let finalWait = Date().timeIntervalSince(stopped)
+        print("[qa-live] streamed \(Int(stopped.timeIntervalSince(started))) s, updates \(updates), first words after \(firstWords.map { String(format: "%.2f", $0.timeIntervalSince(started)) } ?? "none") s, final text \(answer.text.count) characters, \(String(format: "%.2f", finalWait)) s after stop, connections \(counting.count), footprint +\(String(format: "%.1f", Double(peak - before) / 1_048_576)) MB")
+        XCTAssertGreaterThanOrEqual(updates, 1)
+        XCTAssertFalse(answer.text.isEmpty)
+        XCTAssertEqual(counting.count, 1, "the final text came from the same WebSocket: nothing was sent again")
+        XCTAssertLessThan(peak - before, 8 * 1_048_576)
+    }
+
+    func testAWholeRecordingSentAsOpusOnANewConnection() async throws {
+        let counting = CountingConnector()
+        let started = Date()
+        let result = try await recognition(connector: counting).recognize(wav, hints: ["qa-Vercel"], budget: .seconds(20)) { "qa-local" }
+        guard case .dashScope(let answer) = result else { return XCTFail("fell back to the local engine") }
+        print("[qa-live] whole recording \(String(format: "%.2f", Date().timeIntervalSince(started))) s, \(answer.text.count) characters, connections \(counting.count)")
+        XCTAssertFalse(answer.text.isEmpty)
+        XCTAssertEqual(counting.count, 1)
+    }
+
+    func testAnInvalidKeyIsRefused() async throws {
+        let recognition = recognition(key: "sk-qa-invalid")
+        do {
+            try await recognition.save(key: "sk-qa-invalid", host: host)
+            XCTFail("the key check accepted an invalid key")
+        } catch {
+            XCTAssertEqual(error as? ForkDashScopeSetupError, .invalidKey)
+        }
+
+        let run = try XCTUnwrap(recognition.makeRun(format: "pcm", hints: []))
+        await run.start()
+        run.send(Data(count: 3_200))
+        run.finish()
+        do {
+            _ = try await forkDashScope(within: .seconds(15), clock: ForkDroplineSystemClock()) { try await run.result() }
+            XCTFail("the stream accepted an invalid key")
+        } catch let failure as ForkDashScopeFailure {
+            print("[qa-live] invalid key on the stream: \(failure.reason)")
+            switch failure {
+            case .keyRefused, .taskFailed: break
+            default: XCTFail("unexpected failure \(failure)")
+            }
+        }
+    }
+
+    func testTheKeyCheckAcceptsTheRealKey() async throws {
+        let recognition = recognition()
+        try await recognition.save(key: key, host: host)
+        XCTAssertTrue(ForkDashScopeSettings(defaults: defaults).isEnabled)
+    }
+}
+
+private final class CountingConnector: ForkDashScopeConnecting, @unchecked Sendable {
+    private let lock = NSLock()
+    private var opened = 0
+
+    var count: Int { lock.withLock { opened } }
+
+    func connect(host: String, key: String) throws -> any ForkDashScopeSocket {
+        lock.withLock { opened += 1 }
+        return try ForkDashScopeURLSessionConnector().connect(host: host, key: key)
+    }
+}

@@ -315,6 +315,8 @@ struct ContentView: View {
 
                 ForkDroplineSettingsCard()
 
+                ForkDashScopeSettingsCard()
+
                 SettingsCard {
                     Button {
                         if let url = URL(string: UIApplication.openSettingsURLString) {
