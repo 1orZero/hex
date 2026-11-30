@@ -34,6 +34,7 @@ struct ForkDashScopePage: View {
                 setupForm
             }
         }
+        .preferredColorScheme(.dark)
         .onAppear(perform: reload)
         .confirmationDialog("刪除 Qwen 的 API 金鑰？", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("刪除金鑰", role: .destructive) {
