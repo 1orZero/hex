@@ -275,7 +275,21 @@ final class ForkDashScopeLiveTranscriberTests: XCTestCase {
         XCTAssertEqual(answer.text, "qa-next")
         XCTAssertEqual(connector.connects, 2)
         XCTAssertTrue(socket.texts.contains { $0.contains(#""format":"opus""#) })
-        XCTAssertNil(handoff.take(matching: nil), "the cancelled recording's answer is gone")
+    }
+
+    func testAnAnswerStillWaitingForACancelledRecordingIsCancelledWhenAnotherRecordingIsTranscribed() async throws {
+        socket.onFinish = [FakeDashScopeSocket.sentence(1, "qa-next", end: true), FakeDashScopeSocket.finished]
+        let cancelled = try writeRecording(pcm(seconds: 3, value: 1))
+        let answer = Task<ForkDashScopeAnswer, Error> { try await Task.sleep(for: .seconds(3600)); return ForkDashScopeAnswer(text: "qa-cancelled") }
+        try parkAnswerOfTheRecording(answer, fedSeconds: 3, at: cancelled)
+
+        let next = try writeRecording(pcm(seconds: 1, value: 2))
+        var qwen = recognition()
+        qwen.seconds = { _ in 1 }
+        let result = try await qwen.recognize(next, hints: [], budget: .seconds(20)) { "qa-local" }
+        guard case .dashScope(let heard) = result else { return XCTFail("expected Qwen") }
+        XCTAssertEqual(heard.text, "qa-next")
+        XCTAssertTrue(answer.isCancelled, "the cancelled recording's answer was dropped, not used")
     }
 
     func testAHandoffThatStoppedPartWayIsCancelledAndTheRecordingSentAgain() async throws {
