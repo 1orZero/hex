@@ -424,12 +424,13 @@ final class ForkDroplineLiveTests: XCTestCase {
         feed(live, seconds: 1, chunk: 1)
         await settle()
         XCTAssertEqual(sender.calls, 90, "past 180 s no request goes out")
+        feed(live, seconds: 0.5, chunk: 0.5)
         live.stop()
 
-        let url = try silentRecording(seconds: 181)
+        let url = try writeRecording([[Int16]](repeating: [Int16](repeating: 0, count: 16_000), count: 181) + [[Int16](repeating: 0, count: 8_000)])
         defer { try? FileManager.default.removeItem(at: url) }
         let parked = try XCTUnwrap(handoff.take(for: url), "the ID still counts the audio after the drafts stopped")
-        XCTAssertEqual(parked.recording.frames, 181 * 16_000)
+        XCTAssertEqual(parked.recording.frames, 181 * 16_000 + 8_000)
         XCTAssertEqual(parked.text, "qa-draft-90")
         XCTAssertEqual(parked.coveredSeconds, 180)
     }
