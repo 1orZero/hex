@@ -110,26 +110,40 @@ nothing inserted, as when a local engine hears none, and doesn't fall back.
 While Dropline is selected, nothing else transcribes a dictation the keyboard records by itself:
 
 - Live words (Settings › Dictation › Live words, In bar or Into field) come from Dropline
-  (`ios/HEXShared/Fork/ForkDroplineLiveWords.swift`). Every 4 s of audio, the recording so far (kept
+  (`ios/HEXShared/Fork/ForkDroplineLiveWords.swift`). Every 2 s of audio, the recording so far (kept
   at 16 kHz, encoded as the final recording is) goes to `/client/dictate` in the session the final
   text uses, with the custom vocabulary as context, and its `final_text` replaces what shows. Until
-  the first text the preview says Listening…, and an empty answer leaves it. A round whose time
-  comes while the previous request is still out is skipped, so at most 15 go out a minute. Past
-  180 s of audio no request goes out and the last text stays. A 429, a missing bearer, a second
-  401, a token endpoint failure, or audio Dropline would refuse ends the drafts for that
-  dictation; a timeout, a network error, or another HTTP error leaves the next round going.
-  Drafts never record a fallback or run a local engine. With Live words Off, none go out.
+  the first text the preview says Listening…, and an empty answer leaves it. At most 2 requests are
+  out at once: a round whose time comes while 2 are out is skipped and not made up later. An answer
+  of an older round that arrives after a newer round's text showed is dropped. Draft requests also
+  stop at 25 in any 60 s (`ForkDroplineRequestWindow`, in memory, one count per process; it counts
+  only the requests this process sent): Dropline allows 30 dictations a minute per account, shared
+  with the account's other Dropline apps, so the 5 left over are reserved only against this
+  process's drafts. Other apps can still use up the account's quota, and a final text refused with
+  429 then takes the fallback. The final text always goes out and counts. Past 180 s of audio no request
+  goes out and the last text stays. A 429, a missing bearer, a second 401, a token endpoint failure,
+  or audio Dropline would refuse ends the drafts for that dictation; a timeout, a network error,
+  or another HTTP error leaves the next round going. Pressing ✓ cancels every request still out
+  (the connection is dropped; whether Dropline still processes a request it fully received is
+  unconfirmed) before the final text is sent. Drafts never record a fallback or run a local
+  engine. With Live words Off, none go out.
 - Apple's speech recognition doesn't start for live words, and the keyboard doesn't load its
   speech model (Parakeet) as it appears.
-- The final text is Dropline's, as before. Only when it fails does the keyboard's local engine
-  transcribe the recording: Parakeet if this keyboard process had it loaded already, else Apple's
-  speech recognition on the iPhone. The card shows the fallback.
+- The final text is Dropline's, as before. When its request fails (anything but a missing bearer)
+  and the live text last shown covers the recording to within 2 s of where it stopped (same
+  recording, handed over within 5 s; `ForkDroplineLiveHandoff`), that live text is inserted and the
+  card says 上次改用即時文字. Otherwise, the keyboard's local engine transcribes the recording:
+  Parakeet if this keyboard process had it loaded already, else Apple's speech recognition on the
+  iPhone, and the card shows the fallback. A cancelled dictation never uses it, and an empty
+  `final_text` still ends quietly.
 - Dictations Hex records itself (the app, Keep mic warm, Open Hex) have no live words, so they
   send no drafts. The app still prepares its local engine at launch, since its setup and the
   keyboard's handoff wait on it; it doesn't run during a Dropline dictation unless the final text
   fails.
-- Unknown: whether Dropline writes each draft into the account's memory, and whether it counts
-  the requests of one session as one dictation.
+- Unknown: whether Dropline writes each draft into the account's memory (a 2 s cadence doubles the
+  drafts a dictation sends), and whether it counts the requests of one session as one dictation.
+  The 2 s cadence also doubles the Opus encoding the keyboard does while recording; it hasn't been
+  measured on an iPhone.
 
 ## Qwen (DashScope Beijing)
 
