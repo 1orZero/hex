@@ -6,8 +6,7 @@
 //! endpoint (Derek Voice Worker) with a bearer kept in the Keychain; Hex
 //! never refreshes Dropline tokens itself. The local model transcribes the
 //! clip only after Dropline fails, so a failure answers with the local text of
-//! the same clip and records why. While a hotkey capture records, Dropline
-//! also gives its live text (`live`, called by `dictation::fork_dropline_live`).
+//! the same clip and records why.
 
 mod audio;
 mod client;
