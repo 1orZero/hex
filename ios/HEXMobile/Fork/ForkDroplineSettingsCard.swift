@@ -78,7 +78,7 @@ struct ForkDroplineSettingsCard: View {
         if let fallback {
             divider
 
-            Text(verbatim: "上次改用本機模型：\(fallback.reason)（\(Self.relative(fallback.at))）")
+            Text(verbatim: Self.fallbackLine(fallback, relative: Self.relative(fallback.at)))
                 .font(.system(size: 13))
                 .foregroundStyle(HexTheme.textMuted)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -208,6 +208,11 @@ struct ForkDroplineSettingsCard: View {
                 self.error = ForkDroplineFailure.network.reason
             }
         }
+    }
+
+    static func fallbackLine(_ fallback: ForkDroplineSettings.Fallback, relative: String) -> String {
+        let used = fallback.usedLiveText ? "即時文字" : "本機模型"
+        return "上次改用\(used)：\(fallback.reason)（\(relative)）"
     }
 
     private static func relative(_ date: Date) -> String {

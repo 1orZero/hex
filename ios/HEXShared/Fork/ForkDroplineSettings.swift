@@ -12,6 +12,8 @@ nonisolated struct ForkDroplineSettings: @unchecked Sendable {
     struct Fallback: Equatable {
         let reason: String
         let at: Date
+        /// The live text was inserted instead of the local engine running.
+        var usedLiveText = false
     }
 
     private enum Key {
@@ -19,6 +21,7 @@ nonisolated struct ForkDroplineSettings: @unchecked Sendable {
         static let enabled = "fork.dropline.enabled"
         static let fallbackReason = "fork.dropline.fallbackReason"
         static let fallbackAt = "fork.dropline.fallbackAt"
+        static let fallbackUsedLiveText = "fork.dropline.fallbackUsedLiveText"
     }
 
     private let defaults: UserDefaults?
@@ -47,16 +50,21 @@ nonisolated struct ForkDroplineSettings: @unchecked Sendable {
     var lastFallback: Fallback? {
         guard let reason = defaults?.string(forKey: Key.fallbackReason),
               let at = defaults?.object(forKey: Key.fallbackAt) as? Double else { return nil }
-        return Fallback(reason: reason, at: Date(timeIntervalSince1970: at))
+        return Fallback(
+            reason: reason,
+            at: Date(timeIntervalSince1970: at),
+            usedLiveText: defaults?.bool(forKey: Key.fallbackUsedLiveText) ?? false
+        )
     }
 
-    func recordFallback(_ reason: String, at date: Date) {
+    func recordFallback(_ reason: String, at date: Date, usedLiveText: Bool = false) {
         defaults?.set(reason, forKey: Key.fallbackReason)
         defaults?.set(date.timeIntervalSince1970, forKey: Key.fallbackAt)
+        defaults?.set(usedLiveText, forKey: Key.fallbackUsedLiveText)
     }
 
     func clear() {
-        for key in [Key.endpoint, Key.enabled, Key.fallbackReason, Key.fallbackAt] {
+        for key in [Key.endpoint, Key.enabled, Key.fallbackReason, Key.fallbackAt, Key.fallbackUsedLiveText] {
             defaults?.removeObject(forKey: key)
         }
     }

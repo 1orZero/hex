@@ -65,10 +65,12 @@ nonisolated struct ForkDroplineAccessToken: Equatable, Sendable {
     let expiresAt: Date
 }
 
-/// Dropline's answer: `text` is `final_text`, empty when it heard no speech.
+/// Dropline's answer: `text` is `final_text`, empty when it heard no speech. `fromLiveText`: the
+/// final request failed and `text` is the last live text instead.
 nonisolated struct ForkDroplineAnswer: Equatable, Sendable {
     let text: String
     let language: String?
+    var fromLiveText = false
 }
 
 /// The private API's access token, kept in memory until five minutes before it expires and

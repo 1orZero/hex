@@ -6,10 +6,11 @@ import Foundation
 /// for the app's dictations through Dropline.
 enum ForkKeyboardDropline {
     static let engine = "Dropline 私人 API (keyboard)"
+    static let liveTextEngine = "Dropline 即時文字 (keyboard)"
 
     static func transcribe(_ url: URL, hints: [String]) async throws -> (String, SpeechLanguage, String)? {
         guard let answer = try await ForkDroplineRecognition().answer(for: url, hints: hints) else { return nil }
         let identifier = LanguageSettings().effectiveDictationLanguage ?? Locale.preferredLanguages.first ?? "en-US"
-        return (try answer.spokenText(), SpeechLanguage(locale: Locale(identifier: identifier), module: .speech), engine)
+        return (try answer.spokenText(), SpeechLanguage(locale: Locale(identifier: identifier), module: .speech), answer.fromLiveText ? liveTextEngine : engine)
     }
 }

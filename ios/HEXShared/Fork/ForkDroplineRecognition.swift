@@ -55,13 +55,16 @@ actor ForkDroplineSessions {
 }
 
 /// The Dropline private API as a transcription provider: when it is selected, a finished
-/// recording goes to Dropline, and any Dropline failure transcribes the same file with the
-/// local engine, recording why in the App Group.
+/// recording goes to Dropline, and a Dropline failure uses the live text of the same recording
+/// when it covers the recording to within `ForkDroplineLiveHandoff.coverageSlack`, else
+/// transcribes the same file with the local engine, recording why in the App Group.
 nonisolated struct ForkDroplineRecognition: Sendable {
     var settings = ForkDroplineSettings()
     var secrets: any ForkDroplineSecretStore = ForkDroplineKeychain()
     var client = ForkDroplineClient()
     var sessions: ForkDroplineSessions = .shared
+    var window: ForkDroplineRequestWindow = .shared
+    var liveHandoff: ForkDroplineLiveHandoff = .shared
     var encode: @Sendable (URL) throws -> Data = { try ForkDroplineAudio.encodedRecording(at: $0) }
     var encodeDraft: @Sendable ([[Int16]]) throws -> Data = { try ForkDroplineAudio.encoded(chunks: $0) }
 
@@ -88,7 +91,8 @@ nonisolated struct ForkDroplineRecognition: Sendable {
     }
 
     /// Dropline when it is selected, else the local engine alone. Cancellation propagates;
-    /// every other Dropline failure falls back to `local` with the same recording.
+    /// every other Dropline failure uses the live text when it may stand in, else falls back to
+    /// `local` with the same recording.
     @concurrent
     func recognize<Local: Sendable>(
         _ url: URL,
@@ -98,12 +102,14 @@ nonisolated struct ForkDroplineRecognition: Sendable {
         guard settings.isSelected else {
             return .local(try await local(), fallback: nil)
         }
+        let live = liveHandoff.take(for: url)
         let started = client.clock.now()
         do {
             guard let credential else { throw ForkDroplineFailure.notConfigured }
             let audio = try encode(url)
             try Task.checkCancellation()
             let session = await sessions.take(now: client.clock.now())
+            window.record()
             let answer = try await client.dictate(
                 credential,
                 audio: audio,
@@ -116,6 +122,11 @@ nonisolated struct ForkDroplineRecognition: Sendable {
         } catch {
             if Task.isCancelled { throw CancellationError() }
             let failure = error as? ForkDroplineFailure ?? .network
+            if failure.liveTextCanStandIn, let live {
+                settings.recordFallback(failure.reason, at: client.clock.now(), usedLiveText: true)
+                Self.log.error("Dropline failed (\(failure.reason, privacy: .public)); using the draft that covered \(Int(live.coveredSeconds)) s")
+                return .dropline(ForkDroplineAnswer(text: live.text, language: nil, fromLiveText: true))
+            }
             settings.recordFallback(failure.reason, at: client.clock.now())
             Self.log.error("Dropline failed (\(failure.reason, privacy: .public)); using the local engine")
             return .local(try await local(), fallback: failure)
