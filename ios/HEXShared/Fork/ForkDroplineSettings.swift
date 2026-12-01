@@ -3,7 +3,8 @@ import Security
 
 /// The Dropline private API provider's settings, in the App Group so the keyboard reads
 /// them too: the token endpoint, whether Dropline replaces the local engine, and the last
-/// time a dictation fell back to the local engine. The bearer token lives in the Keychain
+/// time Dropline's final text failed and the dictation fell back, to the local engine or to the
+/// last live text (`Fallback.usedLiveText`). The bearer token lives in the Keychain
 /// (`ForkDroplineKeychain`). Unchecked because UserDefaults is thread-safe but not marked Sendable.
 nonisolated struct ForkDroplineSettings: @unchecked Sendable {
     static let providerName = "Dropline 私人 API"

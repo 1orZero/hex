@@ -116,9 +116,11 @@ While Dropline is selected, nothing else transcribes a dictation the keyboard re
   the first text the preview says Listening…, and an empty answer leaves it. At most 2 requests are
   out at once: a round whose time comes while 2 are out is skipped and not made up later. An answer
   of an older round that arrives after a newer round's text showed is dropped. Draft requests also
-  stop at 25 in any 60 s (`ForkDroplineRequestWindow`, in memory, one count per process): Dropline
-  allows 30 dictations a minute per account, shared with the account's other Dropline apps, so the
-  last 5 stay for the final text, which always goes out and counts. Past 180 s of audio no request
+  stop at 25 in any 60 s (`ForkDroplineRequestWindow`, in memory, one count per process; it counts
+  only the requests this process sent): Dropline allows 30 dictations a minute per account, shared
+  with the account's other Dropline apps, so the 5 left over are reserved only against this
+  process's drafts. Other apps can still use up the account's quota, and a final text refused with
+  429 then takes the fallback. The final text always goes out and counts. Past 180 s of audio no request
   goes out and the last text stays. A 429, a missing bearer, a second 401, a token endpoint failure,
   or audio Dropline would refuse ends the drafts for that dictation; a timeout, a network error,
   or another HTTP error leaves the next round going. Pressing ✓ cancels every request still out
