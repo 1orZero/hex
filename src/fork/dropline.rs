@@ -382,50 +382,6 @@ pub fn history_model(submitted: Instant) -> Option<String> {
         .or_else(crate::history::dictation_model)
 }
 
-/// Dropline's text for the recording so far, for live text (blocks on the
-/// network). `session` is the one the dictation's final request uses
-/// ([`live_session`]), and the vocabulary is the same; a failure is only
-/// logged, by reason.
-pub(crate) fn live(samples: Vec<f32>, session: String) -> Option<String> {
-    let job = Job {
-        samples,
-        session,
-        vocabulary: crate::dictation::vocabulary::terms(),
-        submitted: Instant::now(),
-    };
-    let started = Instant::now();
-    match transcribe(&job) {
-        Ok(text) => {
-            tracing::debug!(
-                provider = "dropline-private",
-                finish_ms = started.elapsed().as_millis() as u64,
-                audio_ms = job.samples.len() / 16,
-                chars = text.chars().count(),
-                "Dropline live text"
-            );
-            Some(text)
-        }
-        Err(failure) => {
-            tracing::debug!(provider = "dropline-private", reason = %failure, "Dropline live text failed");
-            None
-        }
-    }
-}
-
-/// The capture's prepared session, made now (and kept for its final request)
-/// when its prepare didn't run.
-pub(crate) fn live_session() -> String {
-    let mut state = state();
-    if let Some((session, at)) = &state.prepared
-        && at.elapsed() < SESSION_AGE
-    {
-        return session.clone();
-    }
-    let session = new_session();
-    state.prepared = Some((session.clone(), Instant::now()));
-    session
-}
-
 fn transcribe(job: &Job) -> Result<String, client::Failure> {
     let (endpoint, bearer) = credentials()?;
     let kept = audio::shorten_pauses(&job.samples);

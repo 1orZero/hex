@@ -26,7 +26,7 @@ them, not features.
 | `src/main.rs` | `mod fork;` (macOS) after `mod feedback;` | Compiles the fork module. |
 | `src/parakeet.rs` | `InferenceJob.dropline` field; `fork::dropline::job(&samples, submitted_at)` after `diagnostics::persist` in the submit path; `fork::dropline::wait(job.dropline, job.transcript)` in `run_inference_worker` | The dictation-finish point: takes the clip for Dropline and picks Dropline's text or the local one. |
 | `src/parakeet.rs` | `InferenceJob.transcript: crate::fork::dropline::Local` in place of `PendingTranscript` (and `PendingTranscript` dropped from the `transcription::engine` import); `crate::fork::dropline::local(&dropline, engine, stream, samples, offline)` in place of `engine.finish_with(stream, samples, offline)` in the submit path | While Dropline takes the clip, the local model transcribes it only after Dropline fails. Without Dropline, or with a live stream, the engine starts it at once as upstream does. |
-| `src/dictation.rs` | `begin_stream`: `#[cfg(target_os = "macos")] if self.fork_dropline_live() { return; }` at the top (4 lines); `#[cfg(target_os = "macos")] #[path = "fork/dropline/live.rs"] mod fork_dropline_live;` at the end of the file (4 lines) | While Dropline is selected a hotkey capture opens no local stream, and Dropline gives its live text. The module sits in `src/fork/dropline/` but is `dictation`'s child, so it reads the private recording. |
+| `src/dictation.rs` | `begin_stream`: `#[cfg(target_os = "macos")] if self.fork_dropline_live() { return; }` at the top (4 lines); `#[cfg(target_os = "macos")] #[path = "fork/dropline/live.rs"] mod fork_dropline_live;` at the end of the file (4 lines) | While Dropline is selected a hotkey capture opens no local stream and shows no live text. |
 | `src/dictation/modes/output.rs` | `record_history`: `#[cfg(target_os = "macos")] model: crate::fork::dropline::history_model(input.total_started),` before upstream's `model: crate::history::dictation_model(),`, which gets `#[cfg(not(target_os = "macos"))]` (3 lines) | History names what made the text: Dropline, or the local model marked as Dropline's fallback. On macOS `input.total_started` is the job's `submitted_at` (`run_inference_worker` in `src/parakeet.rs`), the same instant `job` received. All three OSes build this file, so the other OSes keep upstream's line. |
 | `src/recognition/capture_actions.rs` | `handle_hotkey_action`, `HotkeyAction::Start`: `crate::fork::dropline::prepare();` after `worker.prepare_paste();` (1 line) | Opens the Dropline session early (best effort). |
 | `src/macos_rune.rs` | `fork::dropline::deselect()` in `StatusItemAction::SelectModel` | Choosing a local model in the menu bar stops using Dropline. |
@@ -142,12 +142,8 @@ heard no speech, so the dictation inserts nothing and does not fall back.
 - No other speech model runs while Dropline is selected: a hotkey capture opens no local live stream, and
   the local model transcribes the finished clip only after Dropline fails. The local model stays loaded for
   that fallback. General and the model picker show the last fallback.
-- Live text (`src/fork/dropline/live.rs`): with Labs › Live text on (or during the first run's practice),
-  a hotkey capture past its hold threshold shows no live text until Dropline's first words, and every 4 s
-  sends the whole recording so far to Dropline in the session and with the vocabulary the final request
-  uses. That is at most 15 requests a minute: a round is skipped, not made up, while the previous request
-  is out, and none goes once the recording passes 180 s, which keeps the last words shown. An empty answer changes nothing; a failed one is
-  logged by reason and changes nothing. With Live text off, nothing is sent until the recording finishes.
+- Live text (`src/fork/dropline/live.rs`): while Dropline is selected, Hex shows no live text and sends
+  no live transcription requests. Labs › Live text applies only to local models.
 - History's Speech model names what made each dictation's text: `Dropline 私人 API` when Dropline
   answered, the local model followed by `（Dropline 失敗後改用）` when it fell back (for example
   `Qwen3-ASR 1.7B（Dropline 失敗後改用）`), and the local model alone when Dropline wasn't selected.
