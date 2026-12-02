@@ -1,3 +1,4 @@
+import AVFAudio
 import XCTest
 @testable import HEX
 
@@ -354,8 +355,44 @@ final class ForkDashScopeQwen3Tests: XCTestCase {
         XCTAssertNil(handoff.take(matching: nil))
     }
 
-    func testTheRecordingIsKeptUpTo298Seconds() {
+    func testTheRecordingEncoderKeepsUpTo298SecondsOfSpeech() throws {
+        do {
+            _ = try ForkOpusOggEncoder()
+        } catch {
+            throw XCTSkip("The Opus encoder is unavailable here: \(error)")
+        }
         XCTAssertEqual(ForkDashScopeBatch.maxKeptSeconds, 298)
+        let encodeBatch = ForkDashScopeRecognition().encodeBatch
+        let within = try writeTone(seconds: 200)
+        let over = try writeTone(seconds: 300)
+        defer {
+            try? FileManager.default.removeItem(at: within)
+            try? FileManager.default.removeItem(at: over)
+        }
+        XCTAssertFalse(try encodeBatch(within).isEmpty)
+        XCTAssertThrowsError(try encodeBatch(over)) {
+            XCTAssertEqual($0 as? ForkDroplineFailure, .tooLong)
+        }
+    }
+
+    private func writeTone(seconds: Int) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("qa-qwen3-\(UUID().uuidString).wav")
+        let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true))
+        let file = try AVAudioFile(forWriting: url, settings: format.settings, commonFormat: .pcmFormatInt16, interleaved: true)
+        let total = 16_000 * seconds
+        var written = 0
+        while written < total {
+            let count = min(4_096, total - written)
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)))
+            buffer.frameLength = AVAudioFrameCount(count)
+            let samples = try XCTUnwrap(buffer.int16ChannelData?[0])
+            for index in 0..<count {
+                samples[index] = Int16(sin(Double(written + index) / 16_000 * 2 * .pi * 440) * 0.3 * 32_767)
+            }
+            try file.write(from: buffer)
+            written += count
+        }
+        return url
     }
 
     func testA502IsRetriedOnceThenAnswers() async throws {

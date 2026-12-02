@@ -205,7 +205,7 @@ streaming model `qwen-audio-3.1-asr-flash-message`, the batch model `qwen-audio-
   fits; no words, no system message. There are no weights and no `vocabulary_id`. The text is read from
   `choices[0].message.content`; `finish_reason: "length"` or `usage.completion_tokens >= 4095` is
   `invalidResponse`, a reply that only reads the dictionary back (`isEcho`) means no speech, and a Data URI over
-  10 MiB is `tooLong` without a request. `ForkDashScopeBatch.isRetryable` is shared.
+  10 MiB is `tooLong` without a request. `ForkDashScopeFailure.isRetryable` (in `ForkDashScopeBatch.swift`) is shared.
 - Logs (`fork-dashscope`) hold timings, byte counts, character counts and failure names, never the key, the
   words, the vocabulary or DashScope's error messages.
 - Cancelling a run (a dictation that is cancelled) ends it with `CancellationError`: no fallback is recorded and the
