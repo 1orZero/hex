@@ -22,9 +22,10 @@ nonisolated struct ForkDashScopeSettings: @unchecked Sendable {
         static let superWords = "fork.dashscope.superWords"
         static let vocabularyID = "fork.dashscope.vocabularyID"
         static let disfluencyRemoval = "fork.dashscope.disfluencyRemoval"
+        static let model = "fork.dashscope.model"
         static let fallbackReason = "fork.dashscope.fallbackReason"
         static let fallbackAt = "fork.dashscope.fallbackAt"
-        static let all = [enabled, host, language, superWords, vocabularyID, disfluencyRemoval, fallbackReason, fallbackAt]
+        static let all = [enabled, host, language, superWords, vocabularyID, disfluencyRemoval, fallbackReason, fallbackAt, model]
     }
 
     private let defaults: UserDefaults?
@@ -76,6 +77,12 @@ nonisolated struct ForkDashScopeSettings: @unchecked Sendable {
         nonmutating set { defaults?.set(newValue, forKey: Key.vocabularyID) }
     }
 
+    /// Unknown or unset values read as the stream, the default.
+    var model: ForkDashScopeModel {
+        get { defaults?.string(forKey: Key.model).flatMap(ForkDashScopeModel.init(rawValue:)) ?? .stream }
+        nonmutating set { defaults?.set(newValue.rawValue, forKey: Key.model) }
+    }
+
     var disfluencyRemoval: Bool {
         get { defaults?.bool(forKey: Key.disfluencyRemoval) ?? false }
         nonmutating set { defaults?.set(newValue, forKey: Key.disfluencyRemoval) }
@@ -108,6 +115,28 @@ nonisolated struct ForkDashScopeSettings: @unchecked Sendable {
             if words.count == maxSuperWords { break }
         }
         return words
+    }
+}
+
+/// Which DashScope model transcribes a dictation. The stream sends audio while recording; the
+/// batch model gets the whole recording once it stops, so nothing shows while recording.
+nonisolated enum ForkDashScopeModel: String, CaseIterable, Sendable {
+    case stream = "qwen-audio-3.1-asr-flash-message"
+    case batch = "qwen-audio-3.1-asr-flash"
+
+    var title: String {
+        switch self {
+        case .stream: "Qwen-Audio 3.1 串流"
+        case .batch: "Qwen-Audio 3.1 非即時"
+        }
+    }
+
+    /// What the keyboard's typing log calls the engine.
+    var engine: String {
+        switch self {
+        case .stream: ForkDashScopeRequests.engine
+        case .batch: "Qwen-Audio 3.1 非即時 (keyboard)"
+        }
     }
 }
 

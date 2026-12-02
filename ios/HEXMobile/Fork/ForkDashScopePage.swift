@@ -5,6 +5,7 @@ import SwiftUI
 struct ForkDashScopePage: View {
     @State private var hasKey = false
     @State private var isEnabled = false
+    @State private var model = ForkDashScopeModel.stream
     @State private var language = ForkDashScopeLanguage.auto
     @State private var disfluencyRemoval = false
     @State private var superWords = ""
@@ -146,6 +147,27 @@ struct ForkDashScopePage: View {
 
     private var recognitionCard: some View {
         SettingsCard {
+            row("模型") {
+                Menu {
+                    Picker(selection: Binding(
+                        get: { model },
+                        set: { value in
+                            ForkDashScopeSettings().model = value
+                            model = value
+                        }
+                    )) {
+                        ForEach(ForkDashScopeModel.allCases, id: \.self) { option in
+                            Text(verbatim: option.title).tag(option)
+                        }
+                    } label: {
+                        EmptyView()
+                    }
+                } label: {
+                    SettingsMenuValue(value: model.title)
+                }
+                .accessibilityIdentifier("qwen-model")
+            }
+            SettingsDivider()
             row("語言") {
                 Menu {
                     ForEach(ForkDashScopeLanguage.allCases, id: \.self) { option in
@@ -158,17 +180,19 @@ struct ForkDashScopePage: View {
                     SettingsMenuValue(value: language.title)
                 }
             }
-            SettingsDivider()
-            SettingsToggleRow(
-                title: "過濾語氣詞並潤色",
-                isOn: Binding(
-                    get: { disfluencyRemoval },
-                    set: { value in
-                        ForkDashScopeSettings().disfluencyRemoval = value
-                        disfluencyRemoval = value
-                    }
+            if model == .stream {
+                SettingsDivider()
+                SettingsToggleRow(
+                    title: "過濾語氣詞並潤色",
+                    isOn: Binding(
+                        get: { disfluencyRemoval },
+                        set: { value in
+                            ForkDashScopeSettings().disfluencyRemoval = value
+                            disfluencyRemoval = value
+                        }
+                    )
                 )
-            )
+            }
         }
     }
 
@@ -339,6 +363,7 @@ struct ForkDashScopePage: View {
         let settings = ForkDashScopeSettings()
         hasKey = ForkDashScopeKeychain().apiKey() != nil
         isEnabled = settings.isEnabled
+        model = settings.model
         language = settings.language
         disfluencyRemoval = settings.disfluencyRemoval
         superWords = settings.superWordsText

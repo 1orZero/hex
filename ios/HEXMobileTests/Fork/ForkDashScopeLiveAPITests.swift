@@ -109,6 +109,52 @@ final class ForkDashScopeLiveAPITests: XCTestCase {
         XCTAssertEqual(counting.count, 1)
     }
 
+    private func batchRequest(_ audio: Data) async throws -> (status: Int, body: [String: Any], seconds: Double) {
+        let request = try ForkDashScopeBatch.request(
+            host: host, key: key, audio: audio, words: ForkDashScopeWords(all: ["qa-Vercel"], superWords: []),
+            settings: ForkDashScopeSettings(defaults: defaults), timeout: .seconds(120)
+        )
+        let started = Date()
+        let (data, response) = try await ForkDroplineURLSession().send(request)
+        let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        return (response.statusCode, body, Date().timeIntervalSince(started))
+    }
+
+    func testTheBatchModelTranscribesTheWholeRecording() async throws {
+        let settings = ForkDashScopeSettings(defaults: defaults)
+        let audio = try ForkDroplineAudio.encodedRecording(at: wav, maxKeptSeconds: ForkDashScopeBatch.maxKeptSeconds)
+        let before = footprint()
+        let started = Date()
+        let answer = try await ForkDashScopeBatch.recognize(
+            audio: audio, words: ForkDashScopeWords(all: ["qa-Vercel"], superWords: []), settings: settings,
+            host: host, key: key, http: ForkDroplineURLSession(), clock: ForkDroplineSystemClock(), within: .seconds(60)
+        )
+        let elapsed = Date().timeIntervalSince(started)
+        let grown = footprint() - before
+        print("[qa-live] batch \(String(format: "%.2f", elapsed)) s, \(audio.count) bytes of Ogg, \(answer.text.count) characters, footprint +\(String(format: "%.1f", Double(grown) / 1_048_576)) MB")
+        XCTAssertFalse(answer.text.isEmpty)
+        XCTAssertLessThan(grown, 8 * 1_048_576)
+    }
+
+    func testTheBatchResponseReportsItsUsage() async throws {
+        let audio = try ForkDroplineAudio.encodedRecording(at: wav, maxKeptSeconds: ForkDashScopeBatch.maxKeptSeconds)
+        let result = try await batchRequest(audio)
+        let usage = (try? JSONSerialization.data(withJSONObject: result.body["usage"] ?? [:], options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? "none"
+        print("[qa-live] batch status \(result.status), \(String(format: "%.2f", result.seconds)) s, \(audio.count) bytes, top-level keys \(result.body.keys.sorted()), usage \(usage), code \(result.body["code"] as? String ?? "none")")
+        XCTAssertEqual(result.status, 200)
+    }
+
+    func testASixMinuteRecordingShowsTheTooLongError() async throws {
+        guard let path = ProcessInfo.processInfo.environment["DASHSCOPE_LIVE_LONG_WAV"], !path.isEmpty else {
+            throw XCTSkip("no DASHSCOPE_LIVE_LONG_WAV")
+        }
+        let audio = try ForkDroplineAudio.encodedRecording(at: URL(fileURLWithPath: path), maxKeptSeconds: 10_000)
+        let result = try await batchRequest(audio)
+        print("[qa-live] long recording status \(result.status), \(audio.count) bytes, code \(result.body["code"] as? String ?? "none")")
+        XCTAssertEqual(result.status, 400)
+        XCTAssertEqual(result.body["code"] as? String, "AUDIO_DURATION_TOO_LONG")
+    }
+
     func testAnInvalidKeyIsRefused() async throws {
         let recognition = recognition(key: "sk-qa-invalid")
         do {

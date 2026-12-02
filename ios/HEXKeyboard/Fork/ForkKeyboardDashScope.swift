@@ -10,6 +10,6 @@ enum ForkKeyboardDashScope {
     static func transcribe(_ url: URL, hints: [String]) async throws -> (String, SpeechLanguage, String)? {
         guard let answer = try await ForkDashScopeRecognition().answer(for: url, hints: hints, budget: budget) else { return nil }
         let identifier = LanguageSettings().effectiveDictationLanguage ?? Locale.preferredLanguages.first ?? "en-US"
-        return (try answer.spokenText(), SpeechLanguage(locale: Locale(identifier: identifier), module: .speech), ForkDashScopeRequests.engine)
+        return (try answer.spokenText(), SpeechLanguage(locale: Locale(identifier: identifier), module: .speech), ForkDashScopeSettings().model.engine)
     }
 }

@@ -2,7 +2,7 @@ import Foundation
 
 /// The streaming model's wire format (`wss://<host>/api-ws/v1/inference`), as pure functions.
 nonisolated enum ForkDashScopeRequests {
-    static let model = "qwen-audio-3.1-asr-flash-message"
+    static let model = ForkDashScopeModel.stream.rawValue
     static let engine = "Qwen-Audio 3.1 串流 (keyboard)"
 
     /// The run-task frame. `format` is `pcm` for audio sent while recording and `opus` for a

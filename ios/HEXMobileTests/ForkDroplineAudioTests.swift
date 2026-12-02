@@ -118,6 +118,25 @@ final class ForkDroplineAudioTests: XCTestCase {
         }
     }
 
+    func testTheBatchLimitKeepsLongerRecordings() throws {
+        try requireOpus()
+        let limit = ForkDashScopeBatch.maxKeptSeconds
+        let within = try writeRecording(sampleRate: 16_000, seconds: 200, tone: { _ in true })
+        let over = try writeRecording(sampleRate: 16_000, seconds: Double(limit + 2), tone: { _ in true })
+        defer {
+            try? FileManager.default.removeItem(at: within)
+            try? FileManager.default.removeItem(at: over)
+        }
+
+        XCTAssertThrowsError(try ForkDroplineAudio.encodedRecording(at: within)) { error in
+            XCTAssertEqual(error as? ForkDroplineFailure, .tooLong)
+        }
+        XCTAssertFalse(try ForkDroplineAudio.encodedRecording(at: within, maxKeptSeconds: limit).isEmpty)
+        XCTAssertThrowsError(try ForkDroplineAudio.encodedRecording(at: over, maxKeptSeconds: limit)) { error in
+            XCTAssertEqual(error as? ForkDroplineFailure, .tooLong)
+        }
+    }
+
     // MARK: - Helpers
 
     private func repeated(_ level: UInt8, _ count: Int) -> [UInt8] {
