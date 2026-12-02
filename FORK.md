@@ -44,7 +44,7 @@ whoever resolves a tag merge knows what to keep.
 - `ios/HEXShared/Fork/ForkDashScope*.swift` (settings, requests, batch, client, vocabulary, recognition, live words),
   `ios/HEXKeyboard/Fork/ForkKeyboardDashScope.swift`, `ios/HEXMobile/Fork/ForkDashScopeSettingsCard.swift`,
   `ios/HEXMobile/Fork/ForkDashScopePage.swift`, and `ios/HEXMobileTests/Fork/ForkDashScope*Tests.swift` (including
-  `ForkDashScopeBatchTests.swift`): the Qwen
+  `ForkDashScopeBatchTests.swift`, `ForkDashScopeQwen3Tests.swift`): the Qwen
   (DashScope Beijing) provider. `ios/HEXMobile/Fork/ForkDroplineLocalTranscribing.swift` and
   `ios/HEXShared/Fork/ForkDroplineSettings.swift` also carry Qwen's app hook and the Qwen/Dropline exclusion.
   Design: `docs/design/qwen-dashscope.pen`, `docs/design/qwen-batch/`; plans: `docs/plans/ios-qwen-dashscope.md`,
@@ -151,9 +151,9 @@ While Dropline is selected, nothing else transcribes a dictation the keyboard re
 
 A second custom transcription provider, "Qwen（阿里雲百煉）", next to Dropline. The user enters their own
 DashScope API key and a Beijing host (`dashscope.aliyuncs.com` or `<workspace>.cn-beijing.maas.aliyuncs.com`)
-on its home card's page. Two models, chosen with 模型 on that page (`fork.dashscope.model`, default the stream): the
-streaming model `qwen-audio-3.1-asr-flash-message` and the batch model `qwen-audio-3.1-asr-flash` (shown as
-"Qwen-Audio 3.1 串流" and "Qwen-Audio 3.1 非即時").
+on its home card's page. Three models, chosen with 模型 on that page (`fork.dashscope.model`, default the stream): the
+streaming model `qwen-audio-3.1-asr-flash-message`, the batch model `qwen-audio-3.1-asr-flash` and
+`qwen3-asr-flash` (shown as "Qwen-Audio 3.1 串流", "Qwen-Audio 3.1 非即時" and "Qwen3-ASR-Flash").
 
 - Saving first calls `GET /compatible-mode/v1/models` with the key (10 s, ephemeral session, free): only a 200
   stores anything. 401/403 is "金鑰無效", a host outside Beijing is refused without a request, anything else is
@@ -196,6 +196,16 @@ streaming model `qwen-audio-3.1-asr-flash-message` and the batch model `qwen-aud
   178 s). The wait is 10 s plus 1 ms per 30 bytes, capped at what is left of the 20 s keyboard or 25 s app budget (the time spent encoding counts); a 502–504 or a network
   error is sent once more when 5 s or more are left. Any failure falls back to the local engine as above; an empty
   `output.text` means no speech. A parked stream answer is dropped.
+- `qwen3-asr-flash` behaves like the batch model (quiet source while recording, one request after ✓, local fallback,
+  empty text means no speech, 298 s, same timeout and retry rules, no polishing row) with another request
+  (`ForkDashScopeQwen3`): `POST /compatible-mode/v1/chat/completions` on the saved host, `stream: false`,
+  `asr_options.enable_itn: true` and `asr_options.language` (`zh`, `en`, `yue`; none while the language is
+  automatic). The dictionary is a system message whose `content` is `[{type: text, text}]` (a plain string gets a
+  400): the words joined by `", "`, super words first, at most 3,000 characters, cut after the last whole word that
+  fits; no words, no system message. There are no weights and no `vocabulary_id`. The text is read from
+  `choices[0].message.content`; `finish_reason: "length"` or `usage.completion_tokens >= 4095` is
+  `invalidResponse`, a reply that only reads the dictionary back (`isEcho`) means no speech, and a Data URI over
+  10 MiB is `tooLong` without a request. `ForkDashScopeFailure.isRetryable` (in `ForkDashScopeBatch.swift`) is shared.
 - Logs (`fork-dashscope`) hold timings, byte counts, character counts and failure names, never the key, the
   words, the vocabulary or DashScope's error messages.
 - Cancelling a run (a dictation that is cancelled) ends it with `CancellationError`: no fallback is recorded and the

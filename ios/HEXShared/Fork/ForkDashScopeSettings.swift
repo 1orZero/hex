@@ -119,15 +119,18 @@ nonisolated struct ForkDashScopeSettings: @unchecked Sendable {
 }
 
 /// Which DashScope model transcribes a dictation. The stream sends audio while recording; the
-/// batch model gets the whole recording once it stops, so nothing shows while recording.
+/// batch model and Qwen3-ASR-Flash get the whole recording once it stops, so nothing shows while
+/// recording.
 nonisolated enum ForkDashScopeModel: String, CaseIterable, Sendable {
     case stream = "qwen-audio-3.1-asr-flash-message"
     case batch = "qwen-audio-3.1-asr-flash"
+    case qwen3 = "qwen3-asr-flash"
 
     var title: String {
         switch self {
         case .stream: "Qwen-Audio 3.1 串流"
         case .batch: "Qwen-Audio 3.1 非即時"
+        case .qwen3: "Qwen3-ASR-Flash"
         }
     }
 
@@ -136,6 +139,7 @@ nonisolated enum ForkDashScopeModel: String, CaseIterable, Sendable {
         switch self {
         case .stream: ForkDashScopeRequests.engine
         case .batch: "Qwen-Audio 3.1 非即時 (keyboard)"
+        case .qwen3: "Qwen3-ASR-Flash (keyboard)"
         }
     }
 }

@@ -123,7 +123,7 @@ nonisolated enum ForkDashScopeBatch {
 }
 
 extension ForkDashScopeFailure {
-    fileprivate var isRetryable: Bool {
+    var isRetryable: Bool {
         switch self {
         case .http(let status): [502, 503, 504].contains(status)
         case .network: true

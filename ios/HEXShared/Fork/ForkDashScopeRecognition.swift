@@ -117,9 +117,9 @@ nonisolated final class ForkDashScopeHandoff: @unchecked Sendable {
     }
 }
 
-/// Qwen's streaming or batch model as a transcription provider: when it is selected, a finished
+/// Qwen's streaming, batch or Qwen3-ASR-Flash model as a transcription provider: when it is selected, a finished
 /// recording's text comes from the task that heard it (or a new one when none did; the batch
-/// model always sends the whole recording in one request), and any failure transcribes the same
+/// models always send the whole recording in one request), and any failure transcribes the same
 /// file with the local engine, recording why in the App Group.
 nonisolated struct ForkDashScopeRecognition: Sendable {
     /// The most audio a recording-so-far lets the handoff miss and still count as complete.
@@ -191,9 +191,9 @@ nonisolated struct ForkDashScopeRecognition: Sendable {
     }
 
     private func finalText(_ url: URL, hints: [String], started: ContinuousClock.Instant, budget: Duration) async throws -> ForkDashScopeAnswer {
-        if settings.model == .batch {
+        if settings.model != .stream {
             handoff.clear()
-            return try await batch(url, hints: hints, started: started, budget: budget)
+            return try await wholeRecording(url, hints: hints, started: started, budget: budget)
         }
         if let parked = handoff.take(matching: ForkDashScopeRecordingID(fileAt: url)) {
             if let length = seconds(url), parked.fedSeconds >= length - Self.handoffSlack {
@@ -211,8 +211,8 @@ nonisolated struct ForkDashScopeRecognition: Sendable {
         return try await resend(url, hints: hints, within: budget - started.duration(to: .now))
     }
 
-    /// The whole recording in one request, as Ogg Opus.
-    private func batch(_ url: URL, hints: [String], started: ContinuousClock.Instant, budget: Duration) async throws -> ForkDashScopeAnswer {
+    /// The whole recording in one request, as Ogg Opus, to the batch model or Qwen3-ASR-Flash.
+    private func wholeRecording(_ url: URL, hints: [String], started: ContinuousClock.Instant, budget: Duration) async throws -> ForkDashScopeAnswer {
         let audio: Data
         do {
             audio = try encodeBatch(url)
@@ -224,7 +224,13 @@ nonisolated struct ForkDashScopeRecognition: Sendable {
         try Task.checkCancellation()
         guard let host = settings.host, let key = apiKey else { throw ForkDashScopeFailure.notConfigured }
         let words = ForkDashScopeVocabulary.words(hints: hints, settings: settings)
-        Self.log.info("Qwen batch, \(audio.count) bytes")
+        Self.log.info("Qwen \(settings.model.rawValue, privacy: .public), \(audio.count) bytes")
+        if settings.model == .qwen3 {
+            return try await ForkDashScopeQwen3.recognize(
+                audio: audio, words: words, settings: settings, host: host, key: key, http: http, clock: clock,
+                within: budget - started.duration(to: .now)
+            )
+        }
         return try await ForkDashScopeBatch.recognize(
             audio: audio, words: words, settings: settings, host: host, key: key, http: http, clock: clock,
             within: budget - started.duration(to: .now)
