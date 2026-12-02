@@ -5,7 +5,7 @@ import os
 /// `KeyboardLiveDictation.resolve`): DashScope's own intermediate results, so neither Apple's
 /// speech recognition nor the speech model runs while recording. Nil while Qwen isn't selected,
 /// there is no key, or the capture's rate can't become 16 kHz; the keyboard's own live words
-/// run as before. While the batch model is selected it is a `ForkDashScopeQuietSource`.
+/// run as before. While another model than the stream is selected it is a `ForkDashScopeQuietSource`.
 @MainActor
 enum ForkDashScopeLiveWords {
     static func source(
@@ -14,7 +14,7 @@ enum ForkDashScopeLiveWords {
         hints: [String]? = nil
     ) -> (any LiveTranscriptSource)? {
         guard recognition.settings.isSelected, recognition.apiKey != nil else { return nil }
-        if recognition.settings.model == .batch { return ForkDashScopeQuietSource() }
+        if recognition.settings.model != .stream { return ForkDashScopeQuietSource() }
         let hints = hints ?? dictationHints()
         let transcriber = ForkDashScopeLiveTranscriber(sampleRate: sampleRate) {
             recognition.makeRun(format: "pcm", hints: hints)
@@ -36,7 +36,7 @@ enum ForkDashScopeLiveWords {
     }
 }
 
-/// Live words while Qwen's batch model is selected: none. It takes the preview's place so
+/// Live words while a model that takes the whole recording is selected: none. It takes the preview's place so
 /// neither Apple's recogniser nor DashScope runs while recording, and the preview says
 /// Listening… until the dictation goes in. The audio is dropped; the final text comes from the
 /// recording's file.

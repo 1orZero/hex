@@ -590,3 +590,20 @@ QA（獨立 subagent）：
 改成別的選項時：若選 B，更新 `ForkDashScopeModel.batch` 的 `title` 與 `engine` 文字，`.pen` 兩處文字一併修改並重新輸出截圖。
 
 **Derek 2026-12-02 12:25 選 B。** `ForkDashScopeModel.batch` 的 `title` 是「Qwen-Audio 3.1 非即時」，`engine` 是「Qwen-Audio 3.1 非即時 (keyboard)」，`.pen` 兩處文字與兩張截圖已更新；本計畫其他章節的顯示名稱一併改為「非即時」。
+
+## 15. 追加：Qwen3-ASR-Flash
+
+2026-12-02，DER-314。Derek 2026-12-02 20:07 的原話：「要幫我開始做吧。」（回覆「在 Qwen 選單再加一個 qwen3-asr-flash」。）`qwen3-asr-flash` 與 Derek 的 Mac 上的 Qwen3-ASR 1.7B 同一個系列，辨識結果應該最接近。
+
+第 14 節 D1 選項 B 已寫好這個模型的請求做法；這次不是取代非即時模型，而是新增第三個選項。決定如下：
+
+1. `ForkDashScopeModel` 最後加 `case qwen3 = "qwen3-asr-flash"`，`title` 是「Qwen3-ASR-Flash」，`engine` 是「Qwen3-ASR-Flash (keyboard)」。選單順序：串流、非即時、Qwen3-ASR-Flash。預設仍是串流。
+2. 行為與「非即時」相同：錄音中 `ForkDashScopeQuietSource`（預覽顯示 Listening…，不送請求），按 ✓ 後送一次整段；失敗或逾時改用本機，空字串表示沒說話，取消不退回。上限 298 秒（`ForkDashScopeBatch.maxKeptSeconds`），Data URI 超過 10 MiB 視為 `tooLong`。逾時與重試規則與非即時相同。
+3. 選擇 Qwen3-ASR-Flash 時也隱藏「過濾語氣詞並潤色」。
+4. 字典放在 `system` 訊息，`content` 是 `[{type:"text", text:…}]`（純字串會回 400）；內容是 `ForkDashScopeVocabulary` 的詞以 `", "` 串接，超級熱詞排最前，最多 3,000 字元，超過就從後面截掉整個詞；沒有詞時不送 `system` 訊息；不帶 `vocabulary_id`。
+5. 語言：自動時不帶 `asr_options.language`；國語 `zh`；英文 `en`；粵語 `yue`。`asr_options.enable_itn` 是 true，`stream` 是 false。
+6. 主機沿用使用者儲存的主機，路徑 `/compatible-mode/v1/chat/completions`。
+7. 回應讀 `choices[0].message.content`，轉成正體中文；`finish_reason == "length"` 或 `completion_tokens >= 4095` 視為 `invalidResponse`；回傳文字只是字典詞的回聲（DVL 的 `isEcho`）時視為沒有說話。
+8. 實作在 `ios/HEXShared/Fork/ForkDashScopeQwen3.swift`（介面仿 `ForkDashScopeBatch`）；`ForkDashScopeRecognition.finalText` 對串流以外的模型都送整段，`wholeRecording` 再依模型分流。`ForkDashScopeLiveWords.source` 對串流以外的模型回傳 `ForkDashScopeQuietSource`。upstream 檔案 0 行。
+9. 設計稿：`docs/design/qwen-dashscope.pen` 的 `qwen-settings-model-menu-dark` 加第三項，`docs/design/qwen-batch/qwen-settings-model-menu-dark.png` 重新輸出。
+10. 測試：`ForkDashScopeQwen3Tests`；live 測試在 `ForkDashScopeLiveAPITests` 新增 `testQwen3*`（缺金鑰時 `XCTSkip`）。公用主機與北京業務空間主機是否都能用，以 live 測試結果為準，結果記在 PR。

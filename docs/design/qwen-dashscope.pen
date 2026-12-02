@@ -4233,6 +4233,63 @@
                       "fontWeight": "normal"
                     }
                   ]
+                },
+                {
+                  "type": "frame",
+                  "id": "OOtf6",
+                  "name": "divider",
+                  "width": "fill_container",
+                  "height": 0.5,
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    44
+                  ],
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "gG2Qv",
+                      "name": "line",
+                      "fill": "$border-weak",
+                      "width": "fill_container",
+                      "height": 0.5
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "K9WQK",
+                  "name": "item Qwen3-ASR-Flash",
+                  "width": "fill_container",
+                  "height": 48,
+                  "gap": 8,
+                  "padding": [
+                    0,
+                    16
+                  ],
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "xeBlA",
+                      "name": "check-slot",
+                      "width": 20,
+                      "height": 20,
+                      "justifyContent": "center",
+                      "alignItems": "center"
+                    },
+                    {
+                      "type": "text",
+                      "id": "P35RR",
+                      "name": "Qwen3-ASR-Flash",
+                      "fill": "$text-base",
+                      "content": "Qwen3-ASR-Flash",
+                      "fontFamily": "$font-latin",
+                      "fontSize": 17,
+                      "fontWeight": "normal"
+                    }
+                  ]
                 }
               ]
             }
