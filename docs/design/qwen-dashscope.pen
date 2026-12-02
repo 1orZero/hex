@@ -4203,7 +4203,7 @@
                 {
                   "type": "frame",
                   "id": "brN1w",
-                  "name": "item Qwen-Audio 3.1 整段",
+                  "name": "item Qwen-Audio 3.1 非即時",
                   "width": "fill_container",
                   "height": 48,
                   "gap": 8,
@@ -4225,9 +4225,9 @@
                     {
                       "type": "text",
                       "id": "x9TSU5",
-                      "name": "Qwen-Audio 3.1 整段",
+                      "name": "Qwen-Audio 3.1 非即時",
                       "fill": "$text-base",
-                      "content": "Qwen-Audio 3.1 整段",
+                      "content": "Qwen-Audio 3.1 非即時",
                       "fontFamily": "$font-latin",
                       "fontSize": 17,
                       "fontWeight": "normal"
@@ -6037,7 +6037,7 @@
                               "id": "jweKO",
                               "name": "value",
                               "fill": "$text-muted",
-                              "content": "Qwen-Audio 3.1 整段",
+                              "content": "Qwen-Audio 3.1 非即時",
                               "fontFamily": "$font-cjk",
                               "fontSize": 15,
                               "fontWeight": "normal"

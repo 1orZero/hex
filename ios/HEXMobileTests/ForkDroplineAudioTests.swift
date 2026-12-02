@@ -118,6 +118,17 @@ final class ForkDroplineAudioTests: XCTestCase {
         }
     }
 
+    func testTheBatchLimitKeepsLongerRecordings() throws {
+        try requireOpus()
+        let url = try writeRecording(sampleRate: 16_000, seconds: 200, tone: { _ in true })
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        XCTAssertThrowsError(try ForkDroplineAudio.encodedRecording(at: url)) { error in
+            XCTAssertEqual(error as? ForkDroplineFailure, .tooLong)
+        }
+        XCTAssertFalse(try ForkDroplineAudio.encodedRecording(at: url, maxKeptSeconds: 298).isEmpty)
+    }
+
     // MARK: - Helpers
 
     private func repeated(_ level: UInt8, _ count: Int) -> [UInt8] {

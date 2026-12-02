@@ -1,4 +1,4 @@
-# Hex iOS：Qwen 非即時（整段）模型
+# Hex iOS：Qwen 非即時模型
 
 2026-12-02，HEX-54（DER-298）。範圍是 `ios-stable` 的 iPhone App 與鍵盤擴充功能，基準 commit 是 `0d1ad9e3d`（#56 之後）。前一份計畫是 `docs/plans/ios-qwen-dashscope.md`（#53，只涵蓋串流）。設計稿是 `docs/design/qwen-dashscope.pen`，這次新增一個 frame。
 
@@ -8,11 +8,11 @@ Derek 2026-12-02 11:41 的原話：「你可以幫我implement那個Qwen provide
 
 ## 1. 結論
 
-- 新增可選的非即時模型 `qwen-audio-3.1-asr-flash`，畫面顯示為「Qwen-Audio 3.1 整段」。保留現有串流模型 `qwen-audio-3.1-asr-flash-message`（「Qwen-Audio 3.1 串流」），並維持為預設值。
-- 選擇整段模型時，錄音中不送出任何請求，也不顯示即時文字：鍵盤預覽區持續顯示「Listening…」。按 ✓ 後，以單一 HTTPS 請求送出整段錄音，回傳的文字就是最終文字。
-- 兩個模型共用金鑰、主機、語言、字典（熱詞格式相同）與退回本機辨識的規則。整段模型不支援「過濾語氣詞並潤色」，選擇該模型時隱藏這一列。
+- 新增可選的非即時模型 `qwen-audio-3.1-asr-flash`，畫面顯示為「Qwen-Audio 3.1 非即時」。保留現有串流模型 `qwen-audio-3.1-asr-flash-message`（「Qwen-Audio 3.1 串流」），並維持為預設值。
+- 選擇非即時模型時，錄音中不送出任何請求，也不顯示即時文字：鍵盤預覽區持續顯示「Listening…」。按 ✓ 後，以單一 HTTPS 請求送出整段錄音，回傳的文字就是最終文字。
+- 兩個模型共用金鑰、主機、語言、字典（熱詞格式相同）與退回本機辨識的規則。非即時模型不支援「過濾語氣詞並潤色」，選擇該模型時隱藏這一列。
 - upstream 檔案改動 0 行。所有修改都在 fork 檔案內：Qwen 設定、辨識入口、即時文字來源、設定頁，以及 `ForkDroplineAudio` 的長度上限參數。
-- 整段模型的錄音上限是 298 秒（去除長停頓後），超過時退回本機辨識。現有串流重送與 Dropline 仍維持 178 秒。
+- 非即時模型的錄音上限是 298 秒（去除長停頓後），超過時退回本機辨識。現有串流重送與 Dropline 仍維持 178 秒。
 
 ## 2. 模型（問題 1）
 
@@ -41,7 +41,7 @@ DVL 曾量測同一段 217 秒的錄音：`qwen3-asr-flash` 約 8 秒，串流�
 | 北京價格 | 輸入 ¥0.8／百萬 token，輸出 ¥2.7／百萬 token；免費 100 萬 token／90 天 | ¥0.00022／秒（¥0.792／小時）；免費 36,000 秒／90 天 | ¥0.00022／秒；免費 36,000 秒／90 天 |
 | 其他 | 官方指南針對「5 分钟以内的短音频，需要直接获取结果」推薦這個模型 | 日期快照（`-2025-09-08`、`-2026-02-10`）已公告下線；無日期的主線仍在 | 沒有保留方言選項 |
 
-目前使用的串流模型 `qwen-audio-3.1-asr-flash-message` 是輸入 ¥6、輸出 ¥4.5／百萬 token，整段模型的輸入單價是它的 13%。文件未寫明兩個 3.1 模型每秒音訊換算多少 token，因此每分鐘費用未確認。
+目前使用的串流模型 `qwen-audio-3.1-asr-flash-message` 是輸入 ¥6、輸出 ¥4.5／百萬 token，非即時模型的輸入單價是它的 13%。文件未寫明兩個 3.1 模型每秒音訊換算多少 token，因此每分鐘費用未確認。
 
 主機：Qwen-Audio-ASR HTTP API 的北京範例採用業務空間主機 `https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation`，因此使用者已儲存的業務空間主機可直接使用。Base URL 文件仍列出公用主機 `https://dashscope.aliyuncs.com/api/v1`；透過公用主機呼叫這個模型沒有範例，也未實測。
 
@@ -58,9 +58,9 @@ DVL 曾量測同一段 217 秒的錄音：`qwen3-asr-flash` 約 8 秒，串流�
 
 ### 3.1 行為
 
-- 在 Qwen 設定頁「辨識」卡片第一列新增「模型」，右側顯示目前模型與 `chevron.up.chevron.down`，點擊後開啟選單：「Qwen-Audio 3.1 串流」、「Qwen-Audio 3.1 整段」，目前選項前顯示勾選記號。
+- 在 Qwen 設定頁「辨識」卡片第一列新增「模型」，右側顯示目前模型與 `chevron.up.chevron.down`，點擊後開啟選單：「Qwen-Audio 3.1 串流」、「Qwen-Audio 3.1 非即時」，目前選項前顯示勾選記號。
 - 預設是「Qwen-Audio 3.1 串流」，升級後行為與目前相同。
-- 選擇「Qwen-Audio 3.1 整段」時，隱藏「過濾語氣詞並潤色」這一列（含上方分隔線）並保留設定值；切回串流時重新顯示，設定值不變。「語言」、「熱詞」、「連線」不變。
+- 選擇「Qwen-Audio 3.1 非即時」時，隱藏「過濾語氣詞並潤色」這一列（含上方分隔線）並保留設定值；切回串流時重新顯示，設定值不變。「語言」、「熱詞」、「連線」不變。
 - 刪除金鑰時一併清除模型設定（回到串流）。
 - 首頁的 Qwen 卡片不變。
 
@@ -81,7 +81,7 @@ DVL 曾量測同一段 217 秒的錄音：`qwen3-asr-flash` 約 8 秒，串流�
       var title: String {
           switch self {
           case .stream: "Qwen-Audio 3.1 串流"
-          case .batch: "Qwen-Audio 3.1 整段"
+          case .batch: "Qwen-Audio 3.1 非即時"
           }
       }
 
@@ -89,7 +89,7 @@ DVL 曾量測同一段 217 秒的錄音：`qwen3-asr-flash` 約 8 秒，串流�
       var engine: String {
           switch self {
           case .stream: ForkDashScopeRequests.engine
-          case .batch: "Qwen-Audio 3.1 整段 (keyboard)"
+          case .batch: "Qwen-Audio 3.1 非即時 (keyboard)"
           }
       }
   }
@@ -140,7 +140,7 @@ DVL 曾量測同一段 217 秒的錄音：`qwen3-asr-flash` 約 8 秒，串流�
 ### 3.3 驗收
 
 1. 首次開啟設定頁時，「模型」顯示「Qwen-Audio 3.1 串流」，`fork.dashscope.model` 沒有值。
-2. 選擇「Qwen-Audio 3.1 整段」後，App Group 的 `fork.dashscope.model` 是 `qwen-audio-3.1-asr-flash`，隱藏「過濾語氣詞並潤色」那一列；切回串流後那一列重新顯示，開關值與切換前相同。
+2. 選擇「Qwen-Audio 3.1 非即時」後，App Group 的 `fork.dashscope.model` 是 `qwen-audio-3.1-asr-flash`，隱藏「過濾語氣詞並潤色」那一列；切回串流後那一列重新顯示，開關值與切換前相同。
 3. 刪除金鑰後，`fork.dashscope.model` 被移除。
 4. 畫面與 `.pen` 的 `qwen-settings-batch-dark`、`qwen-settings-model-menu-dark` 一致（第 7 節）。
 
@@ -154,14 +154,14 @@ DVL 曾量測同一段 217 秒的錄音：`qwen3-asr-flash` 約 8 秒，串流�
 
 ### 4.1 行為
 
-- 鍵盤（開啟 Full Access、iOS 26 自行錄音）：選擇整段模型且開啟「Show what I say」或「Type as I speak」時，按下聽寫後按鍵區照常切換成預覽，預覽區持續顯示灰色的「Listening…」，直到按 ✓。錄音中不送出網路請求，不啟動 Apple 即時辨識，也不載入 Parakeet（現有 `warmUp` 掛勾已涵蓋）。設計稿沿用既有的 `kb-listening-light`、`kb-listening-dark`。
+- 鍵盤（開啟 Full Access、iOS 26 自行錄音）：選擇非即時模型且開啟「Show what I say」或「Type as I speak」時，按下聽寫後按鍵區照常切換成預覽，預覽區持續顯示灰色的「Listening…」，直到按 ✓。錄音中不送出網路請求，不啟動 Apple 即時辨識，也不載入 Parakeet（現有 `warmUp` 掛勾已涵蓋）。設計稿沿用既有的 `kb-listening-light`、`kb-listening-dark`。
 - 兩個開關都關閉時，與目前相同：沒有預覽，保留按鍵，錄音中也不送出請求。
 - 開啟「Type as I speak」且輸入欄位接受即時輸入時，錄音中輸入欄位不顯示文字，按 ✓ 後才插入。
 - App 本身的聽寫（Dictate、動作按鈕、控制中心、Siri、轉交 App 的鍵盤聽寫）原本就沒有即時文字，畫面不變。
 
 ### 4.2 鍵盤：要改的檔案
 
-upstream 掛勾不修改：`ios/HEXKeyboard/KeyboardLiveDictation.swift` 第 108 行維持 `if let source = ForkDashScopeLiveWords.source(sampleRate: sampleRate) { attach(source); return }`。`attach` 接收 `LiveTranscriptSource`，因此 fork 只需讓 `source` 在選擇整段模型時回傳不輸出文字的 source。
+upstream 掛勾不修改：`ios/HEXKeyboard/KeyboardLiveDictation.swift` 第 108 行維持 `if let source = ForkDashScopeLiveWords.source(sampleRate: sampleRate) { attach(source); return }`。`attach` 接收 `LiveTranscriptSource`，因此 fork 只需讓 `source` 在選擇非即時模型時回傳不輸出文字的 source。
 
 `ios/HEXShared/Fork/ForkDashScopeLiveWords.swift`：
 
@@ -192,7 +192,7 @@ upstream 掛勾不修改：`ios/HEXKeyboard/KeyboardLiveDictation.swift` 第 108
   }
   ```
 
-- 檔頭說明補充一句：整段模型時回傳 `ForkDashScopeQuietSource`。
+- 檔頭說明補充一句：非即時模型時回傳 `ForkDashScopeQuietSource`。
 
 沒有金鑰時仍回傳 nil（與目前相同，Apple 即時文字照常運作），最終文字會因 `notConfigured` 退回本機辨識。
 
@@ -202,7 +202,7 @@ upstream 掛勾不修改：`ios/HEXKeyboard/KeyboardLiveDictation.swift` 第 108
 
 ### 4.4 驗收
 
-1. 選擇整段模型並開啟 Show what I say：鍵盤錄音中預覽區持續顯示「Listening…」，`KeyboardProbeLog` 的 `live: stopped …` 那一行記錄 `first words none`、`0 updates`。
+1. 選擇非即時模型並開啟 Show what I say：鍵盤錄音中預覽區持續顯示「Listening…」，`KeyboardProbeLog` 的 `live: stopped …` 那一行記錄 `first words none`、`0 updates`。
 2. 同一段錄音期間，`fork-dashscope` 的 log 沒有以 `Qwen live:` 開頭的行，也沒有 WebSocket 連線。
 3. 切回串流模型後，即時文字照常顯示（既有行為）。
 
@@ -307,7 +307,7 @@ nonisolated enum ForkDashScopeBatch {
 |---|---|
 | 200，`output.text` 是字串 | `ForkDashScopeAnswer(text: ForkDroplineClient.traditionalChinese(text.trimmingCharacters(in: .whitespacesAndNewlines)))` |
 | 200，缺少 `output.text` 或不是 JSON | `invalidResponse` |
-| 400，body 的 `code` 是 `InvalidFile.AudioLengthError`，或 `message` 轉小寫後包含 `too long` | `tooLong` |
+| 400，body 的 `code` 是 `AUDIO_DURATION_TOO_LONG`（live 測試 2026-12-02 實測）或 `InvalidFile.AudioLengthError`，或 `message` 轉小寫後包含 `too long` | `tooLong` |
 | 401、403 | `keyRefused(status:)` |
 | 429 | `rateLimited` |
 | 其他（含其他 400） | `http(status:)` |
@@ -341,7 +341,7 @@ Dropline 與串流重送都不傳入這個參數，行為不變。
 
 ### 5.5 驗收
 
-1. 整段模型單次聽寫只發出一個 HTTPS 請求（重試時兩個），URL、header、body 都與 5.2 節相符，沒有 WebSocket 連線。
+1. 非即時模型單次聽寫只發出一個 HTTPS 請求（重試時兩個），URL、header、body 都與 5.2 節相符，沒有 WebSocket 連線。
 2. 回應的 `output.text` 轉為正體中文後插入；空字串時不插入任何文字。
 3. 遇到 401、429、500、逾時、沒有網路或超過 298 秒時，都退回本機辨識，文字照常插入，設定頁顯示對應原因。
 4. 第一次 502、第二次 200：插入第二次回傳的文字，不記錄退回。
@@ -359,7 +359,7 @@ Dropline 與串流重送都不傳入這個參數，行為不變。
 5. `testAnswerIsReadFromOutputTextInTraditionalChinese`：`{"output": {"text": "软件 Dropline"}}` → `軟件 Dropline`。
 6. `testStatusesMapToFailures`：涵蓋 5.3 節表格每一列，包含 `InvalidFile.AudioLengthError` 與 `message: "The audio is too long"`。
 7. `testABatchDictationSendsOneRequestAndNoSocket`：HTTP 回傳 200 → `.dashScope`；`http.requests.count == 1`；`connector.connects == 0`。
-8. `testAParkedStreamIsDroppedNotUsed`：先 park 一筆串流 answer（同一錄音 ID），再執行整段模型；結果取自 HTTP，已 park 的 Task 被取消。
+8. `testAParkedStreamIsDroppedNotUsed`：先 park 一筆串流 answer（同一錄音 ID），再執行非即時模型；結果取自 HTTP，已 park 的 Task 被取消。
 9. `testA502IsRetriedOnceThenAnswers`、`testANetworkFailureIsRetriedOnce`、`testA429IsNotRetriedAndFallsBack`（`http.requests.count == 1`、`.local`、`lastFallback?.reason == "請求太頻繁（HTTP 429）"`）、`testNoRetryWithLessThanFiveSecondsLeft`（以 `FakeDroplineClock` 讓預算只剩 4 秒）。
 10. `testATimeoutFallsBack`：`FakeDroplineHTTP.hang` 搭配 `clock.timesOut = true` → `.local`，原因是「逾時」。
 11. `testTooLongToEncodeSendsNothing`：`encodeBatch` 拋出 `ForkDroplineFailure.tooLong` → 不送出請求，回傳 `.local`，原因是「錄音超過上限」。
@@ -379,8 +379,8 @@ Dropline 與串流重送都不傳入這個參數，行為不變。
 
 鍵盤畫面沒有新增元素：錄音中沿用既有的 `kb-listening-light`、`kb-listening-dark`。設定頁新增「模型」列與選單，因此比照 #53 的作法更新同一檔案 `docs/design/qwen-dashscope.pen`：
 
-- 新 frame `qwen-settings-batch-dark`：選擇整段模型時的設定頁。「模型」顯示「Qwen-Audio 3.1 整段」，沒有「過濾語氣詞並潤色」。
-- 既有 frame `qwen-settings-model-menu-dark`：選單第二項從「Qwen3-ASR-Flash」改為「Qwen-Audio 3.1 整段」。
+- 新 frame `qwen-settings-batch-dark`：選擇非即時模型時的設定頁。「模型」顯示「Qwen-Audio 3.1 非即時」，沒有「過濾語氣詞並潤色」。
+- 既有 frame `qwen-settings-model-menu-dark`：選單第二項從「Qwen3-ASR-Flash」改為「Qwen-Audio 3.1 非即時」。
 - 既有 frame `qwen-settings-dark`（串流）原本就有「模型」列，不用修改。
 
 截圖（2x）：
@@ -409,7 +409,7 @@ Dropline 與串流重送都不傳入這個參數，行為不變。
 | `ios/HEXShared/Fork/ForkDroplineAudio.swift` | `maxKeptSeconds` 參數（5.4） |
 | `ios/HEXKeyboard/Fork/ForkKeyboardDashScope.swift` | engine 名稱（5.3） |
 | `ios/HEXMobile/Fork/ForkDashScopePage.swift` | 「模型」列、隱藏潤色列（3.2） |
-| `ios/HEXMobileTests/Fork/ForkDashScopeLiveAPITests.swift` | 整段模型的 live 測試（第 10 節） |
+| `ios/HEXMobileTests/Fork/ForkDashScopeLiveAPITests.swift` | 非即時模型的 live 測試（第 10 節） |
 | `ios/HEXMobileTests/ForkDroplineAudioTests.swift` | 5.6 第 14 項 |
 | `FORK.md` | 第 9 節 |
 
@@ -426,8 +426,8 @@ git diff origin/ios-stable --stat -- ios/HEXKeyboard ios/HEXMobile ios/HEXShared
 
 「## Qwen (DashScope Beijing)」一節（英文，依現有寫法）：
 
-- 將開頭的「Only the streaming model `qwen-audio-3.1-asr-flash-message` is used.」改為說明有兩個模型，在 Qwen 設定頁的「模型」選擇（`fork.dashscope.model`），預設串流；整段模型是 `qwen-audio-3.1-asr-flash`。
-- 新增一段整段模型說明：錄音中不送出請求，`ForkDashScopeQuietSource` 讓預覽停在 Listening…，不啟動 Apple 即時辨識；停止後送出單一 `POST /api/v1/services/aigc/multimodal-generation/generation`，內容是 Base64 的 Ogg Opus，熱詞與語言提示與串流相同，`keep_dialect` 是 true，沒有潤色；上限是去除長停頓後 298 秒；逾時 `10 s + bytes/30 ms`，502–504 或網路錯誤在剩餘 5 秒以上時重試一次；失敗退回本機，空字串表示沒有說話。
+- 將開頭的「Only the streaming model `qwen-audio-3.1-asr-flash-message` is used.」改為說明有兩個模型，在 Qwen 設定頁的「模型」選擇（`fork.dashscope.model`），預設串流；非即時模型是 `qwen-audio-3.1-asr-flash`。
+- 新增一段非即時模型說明：錄音中不送出請求，`ForkDashScopeQuietSource` 讓預覽停在 Listening…，不啟動 Apple 即時辨識；停止後送出單一 `POST /api/v1/services/aigc/multimodal-generation/generation`，內容是 Base64 的 Ogg Opus，熱詞與語言提示與串流相同，`keep_dialect` 是 true，沒有潤色；上限是去除長停頓後 298 秒；逾時 `10 s + bytes/30 ms`，502–504 或網路錯誤在剩餘 5 秒以上時重試一次；失敗退回本機，空字串表示沒有說話。
 - 在設定那一行的 key 清單加入 `model`。
 
 在「Fork-only files」的 Qwen 項目加入 `ios/HEXShared/Fork/ForkDashScopeBatch.swift`、`ios/HEXMobileTests/Fork/ForkDashScopeBatchTests.swift`、`docs/plans/ios-qwen-batch.md`、`docs/design/qwen-batch/`。
@@ -489,7 +489,7 @@ xcrun simctl delete "$UDID"
 QA（獨立 subagent）：
 
 - 有明確對錯的項目（上述指令、upstream diff 為空）依 Derek 的 QA 規則選擇模型。
-- 畫面：在模擬器擷取設定頁三種狀態（串流、整段、選單開啟），交給 `anthropic/claude-sonnet-5-5` 與 `docs/design/qwen-batch/` 的兩張 PNG 及 `qwen-settings-dark` 對照。已設定頁面須先儲存金鑰；沒有真實金鑰時，由 Captain 提供，或在 UI 測試中注入假的 secret store。
+- 畫面：在模擬器擷取設定頁三種狀態（串流、非即時、選單開啟），交給 `anthropic/claude-sonnet-5-5` 與 `docs/design/qwen-batch/` 的兩張 PNG 及 `qwen-settings-dark` 對照。已設定頁面須先儲存金鑰；沒有真實金鑰時，由 Captain 提供，或在 UI 測試中注入假的 secret store。
 - 鍵盤的「Listening…」是 upstream 既有的畫面。模擬器無法注入錄音，因此鍵盤錄音中的行為由 4.5 節的單元測試證明，實機畫面待 Derek 安裝後確認。報告要寫明這一點。
 
 ## 12. 驗收標準（總表）
@@ -529,10 +529,10 @@ QA（獨立 subagent）：
 | 選項 | 優點 | 缺點 |
 |---|---|---|
 | A. 設定頁「模型」選單，預設串流 | 升級後行為不變；隨時可切回 | 多一列設定 |
-| B. 同上，預設整段 | 較便宜；符合本次需求 | 升級後鍵盤突然沒有即時文字 |
+| B. 同上，預設非即時 | 較便宜；符合本次需求 | 升級後鍵盤突然沒有即時文字 |
 | C. 整段取代串流，不留選單 | 程式少一條路徑 | 移除 Derek 11-30 剛選用的串流與即時文字，且無法切回 |
 
-推薦 A。Derek 想試用整段模型時可自行切換，不習慣也能馬上切回。
+推薦 A。Derek 想試用非即時模型時可自行切換，不習慣也能馬上切回。
 
 改成別的選項時：若選 B，將 `ForkDashScopeSettings.model` 預設值改為 `.batch`，3.3 節第 1 項的預期結果一併修改。若選 C，就停下交回，因為要刪除串流與交接的程式碼，範圍不同。
 
@@ -558,7 +558,7 @@ QA（獨立 subagent）：
 
 改成別的選項時：若選 B，`encodeBatch` 不傳入 `maxKeptSeconds`，5.4 節與 5.6 節第 14 項都不做，並刪除 `ForkDashScopeBatch.maxKeptSeconds`。
 
-### D5. 選了整段模型時「過濾語氣詞並潤色」怎麼辦
+### D5. 選了非即時模型時「過濾語氣詞並潤色」怎麼辦
 
 | 選項 | 優點 | 缺點 |
 |---|---|---|
@@ -580,3 +580,4 @@ QA（獨立 subagent）：
 
 改成別的選項時：若選 B，更新 `ForkDashScopeModel.batch` 的 `title` 與 `engine` 文字，`.pen` 兩處文字一併修改並重新輸出截圖。
 
+**Derek 2026-12-02 12:25 選 B。** `ForkDashScopeModel.batch` 的 `title` 是「Qwen-Audio 3.1 非即時」，`engine` 是「Qwen-Audio 3.1 非即時 (keyboard)」，`.pen` 兩處文字與兩張截圖已更新；本計畫其他章節的顯示名稱一併改為「非即時」。

@@ -46,7 +46,8 @@ whoever resolves a tag merge knows what to keep.
   `ios/HEXMobile/Fork/ForkDashScopePage.swift`, and `ios/HEXMobileTests/Fork/ForkDashScope*Tests.swift`: the Qwen
   (DashScope Beijing) provider. `ios/HEXMobile/Fork/ForkDroplineLocalTranscribing.swift` and
   `ios/HEXShared/Fork/ForkDroplineSettings.swift` also carry Qwen's app hook and the Qwen/Dropline exclusion.
-  Design: `docs/design/qwen-dashscope.pen`; plan: `docs/plans/ios-qwen-dashscope.md`.
+  Design: `docs/design/qwen-dashscope.pen`, `docs/design/qwen-batch/`; plans: `docs/plans/ios-qwen-dashscope.md`,
+  `docs/plans/ios-qwen-batch.md`.
 - `ios/HEXMobile/Fork/VocabularyLink.swift` and `ios/HEXMobileTests/Fork/VocabularyLinkTests.swift`: the
   vocabulary link.
 - `ios/HEXShared/Fork/ForkMacVocabulary.swift` and `ios/HEXMobileTests/Fork/ForkMacVocabularyTests.swift`:
@@ -149,14 +150,16 @@ While Dropline is selected, nothing else transcribes a dictation the keyboard re
 
 A second custom transcription provider, "Qwen（阿里雲百煉）", next to Dropline. The user enters their own
 DashScope API key and a Beijing host (`dashscope.aliyuncs.com` or `<workspace>.cn-beijing.maas.aliyuncs.com`)
-on its home card's page. Only the streaming model `qwen-audio-3.1-asr-flash-message` is used.
+on its home card's page. Two models, chosen with 模型 on that page (`fork.dashscope.model`, default the stream): the
+streaming model `qwen-audio-3.1-asr-flash-message` and the batch model `qwen-audio-3.1-asr-flash` (shown as
+"Qwen-Audio 3.1 串流" and "Qwen-Audio 3.1 非即時").
 
 - Saving first calls `GET /compatible-mode/v1/models` with the key (10 s, ephemeral session, free): only a 200
   stores anything. 401/403 is "金鑰無效", a host outside Beijing is refused without a request, anything else is
   "無法連線到 DashScope". Changing the host later repeats the check with the saved key. A saved key turns Qwen on
   and Dropline off; turning either on turns the other off.
 - Settings are `fork.dashscope.*` in the App Group defaults (enabled, host, language, super words, precompiled
-  vocabulary ID, disfluency removal, last fallback). The key is a Keychain generic password (service
+  vocabulary ID, disfluency removal, model, last fallback). The key is a Keychain generic password (service
   `anomaly.hex.fork.dashscope`, account `api-key`, access group the App Group, after first unlock), so the keyboard
   reads it with Full Access. Settings never show the key.
 - Vocabulary: super words (weight 50, at most 50; separated by commas or any line break), the iPhone's whole list,
@@ -182,6 +185,16 @@ on its home card's page. Only the streaming model `qwen-audio-3.1-asr-flash-mess
 - Any failure transcribes the same recording with the local engine and records "上次改用 Apple 辨識：<reason>"
   in Settings. No network is a quick `network` failure. Without Full Access the keyboard sees no key, so it
   behaves as without Qwen and hands the dictation to Hex, whose dictation uses Qwen.
+- The batch model sends nothing while recording: `ForkDashScopeLiveWords.source` returns a
+  `ForkDashScopeQuietSource` that drops the audio, so the preview stays on Listening…, Apple's live recogniser
+  doesn't start and no WebSocket opens. When the recording stops, one
+  `POST /api/v1/services/aigc/multimodal-generation/generation` carries it as Base64 Ogg Opus
+  (`ForkDashScopeBatch`); the hotwords, vocabulary ID and language hint are the stream's, `keep_dialect` is on, and
+  there is no polishing (the 過濾語氣詞並潤色 row is hidden while it is selected). At most 298 s of audio after long
+  pauses are cut (`ForkDroplineAudio.encodedRecording(at:maxKeptSeconds:)`; the stream's resend and Dropline stay at
+  178 s). The wait is 10 s plus 1 ms per 30 bytes, within the 20 s keyboard or 25 s app budget; a 502–504 or a network
+  error is sent once more when 5 s or more are left. Any failure falls back to the local engine as above; an empty
+  `output.text` means no speech. A parked stream answer is dropped.
 - Logs (`fork-dashscope`) hold timings, byte counts, character counts and failure names, never the key, the
   words, the vocabulary or DashScope's error messages.
 - Cancelling a run (a dictation that is cancelled) ends it with `CancellationError`: no fallback is recorded and the
