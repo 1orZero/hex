@@ -32,8 +32,8 @@ nonisolated enum ForkDroplineAudio {
 
     /// Reads the recording twice, measuring each 20 ms block and then encoding the kept ones,
     /// so a long keyboard recording never sits in memory as samples.
-    static func encodedRecording(at url: URL, maxKeptSeconds: Int = 178) throws -> Data {
-        try encoded(maxKeptFrames: maxKeptSeconds * 16_000) { body in try forEachBlock(of: url, body) }
+    static func encodedRecording(at url: URL, maxKeptSeconds: Int = maxKeptFrames / Int(sampleRate)) throws -> Data {
+        try encoded(maxKeptFrames: maxKeptSeconds * Int(sampleRate)) { body in try forEachBlock(of: url, body) }
     }
 
     /// A live draft's audio: the recording so far as 16 kHz mono 16-bit chunks, encoded as a

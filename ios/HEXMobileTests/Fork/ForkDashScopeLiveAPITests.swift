@@ -141,9 +141,6 @@ final class ForkDashScopeLiveAPITests: XCTestCase {
         let result = try await batchRequest(audio)
         let usage = (try? JSONSerialization.data(withJSONObject: result.body["usage"] ?? [:], options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? "none"
         print("[qa-live] batch status \(result.status), \(String(format: "%.2f", result.seconds)) s, \(audio.count) bytes, top-level keys \(result.body.keys.sorted()), usage \(usage), code \(result.body["code"] as? String ?? "none")")
-        if wav.lastPathComponent.hasPrefix("qa-"), let output = result.body["output"] as? [String: Any], let text = output["text"] as? String {
-            print("[qa-live] qa text: \(text)")
-        }
         XCTAssertEqual(result.status, 200)
     }
 
@@ -154,7 +151,8 @@ final class ForkDashScopeLiveAPITests: XCTestCase {
         let audio = try ForkDroplineAudio.encodedRecording(at: URL(fileURLWithPath: path), maxKeptSeconds: 10_000)
         let result = try await batchRequest(audio)
         print("[qa-live] long recording status \(result.status), \(audio.count) bytes, code \(result.body["code"] as? String ?? "none")")
-        XCTAssertNotEqual(result.status, 200)
+        XCTAssertEqual(result.status, 400)
+        XCTAssertEqual(result.body["code"] as? String, "AUDIO_DURATION_TOO_LONG")
     }
 
     func testAnInvalidKeyIsRefused() async throws {

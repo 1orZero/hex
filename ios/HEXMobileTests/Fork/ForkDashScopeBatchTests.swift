@@ -37,8 +37,7 @@ final class ForkDashScopeBatchTests: XCTestCase {
             http: http,
             connector: connector,
             clock: clock,
-            handoff: handoff,
-            encode: { _ in Data(repeating: 7, count: 7_000) }
+            handoff: handoff
         )
         recognition.encodeBatch = { _ in Data(repeating: 7, count: 7_000) }
         recognition.seconds = { _ in 5 }
@@ -94,7 +93,7 @@ final class ForkDashScopeBatchTests: XCTestCase {
         XCTAssertEqual(updates, 0)
         XCTAssertEqual(failures, 0)
         XCTAssertTrue(http.requests.isEmpty)
-        XCTAssertNil(ForkDashScopeHandoff.shared.take(matching: nil))
+        XCTAssertNil(recognition.handoff.take(matching: nil))
     }
 
     @MainActor
@@ -299,6 +298,15 @@ final class ForkDashScopeBatchTests: XCTestCase {
         guard case .local(_, let fallback) = result else { return XCTFail("expected local") }
         XCTAssertEqual(fallback, .timeout)
         XCTAssertEqual(settings.lastFallback?.reason, "逾時")
+        XCTAssertEqual(http.requests.count, 1)
+    }
+
+    func testAURLSessionTimeoutFallsBackWithoutRetry() async throws {
+        http.enqueue { _ in throw URLError(.timedOut) }
+        http.enqueue(answer("qa-unused"))
+        let result = try await recognize(makeRecognition())
+        guard case .local(_, let fallback) = result else { return XCTFail("expected local") }
+        XCTAssertEqual(fallback, .timeout)
         XCTAssertEqual(http.requests.count, 1)
     }
 

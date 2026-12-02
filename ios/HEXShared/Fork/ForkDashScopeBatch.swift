@@ -111,7 +111,11 @@ nonisolated enum ForkDashScopeBatch {
                 }
             } catch {
                 if error is CancellationError { throw error }
-                let failure = error as? ForkDashScopeFailure ?? .network
+                var failure = error as? ForkDashScopeFailure ?? .network
+                if let urlError = error as? URLError {
+                    if urlError.code == .cancelled { throw CancellationError() }
+                    if urlError.code == .timedOut { failure = .timeout }
+                }
                 remaining = limit - started.duration(to: .now)
                 guard attempt == 1, failure.isRetryable, remaining >= retryFloor else { throw failure }
             }

@@ -41,9 +41,10 @@ whoever resolves a tag merge knows what to keep.
 - `FORK.md`: this file.
 - `ios/HEXShared/Fork/`, `ios/HEXMobile/Fork/`, `ios/HEXKeyboard/Fork/`, and
   `ios/HEXMobileTests/ForkDropline*Tests.swift`: the Dropline private API provider.
-- `ios/HEXShared/Fork/ForkDashScope*.swift` (settings, requests, client, vocabulary, recognition, live words),
+- `ios/HEXShared/Fork/ForkDashScope*.swift` (settings, requests, batch, client, vocabulary, recognition, live words),
   `ios/HEXKeyboard/Fork/ForkKeyboardDashScope.swift`, `ios/HEXMobile/Fork/ForkDashScopeSettingsCard.swift`,
-  `ios/HEXMobile/Fork/ForkDashScopePage.swift`, and `ios/HEXMobileTests/Fork/ForkDashScope*Tests.swift`: the Qwen
+  `ios/HEXMobile/Fork/ForkDashScopePage.swift`, and `ios/HEXMobileTests/Fork/ForkDashScope*Tests.swift` (including `ForkDashScopeBatch.swift` and
+  `ForkDashScopeBatchTests.swift`): the Qwen
   (DashScope Beijing) provider. `ios/HEXMobile/Fork/ForkDroplineLocalTranscribing.swift` and
   `ios/HEXShared/Fork/ForkDroplineSettings.swift` also carry Qwen's app hook and the Qwen/Dropline exclusion.
   Design: `docs/design/qwen-dashscope.pen`, `docs/design/qwen-batch/`; plans: `docs/plans/ios-qwen-dashscope.md`,
@@ -192,7 +193,7 @@ streaming model `qwen-audio-3.1-asr-flash-message` and the batch model `qwen-aud
   (`ForkDashScopeBatch`); the hotwords, vocabulary ID and language hint are the stream's, `keep_dialect` is on, and
   there is no polishing (the 過濾語氣詞並潤色 row is hidden while it is selected). At most 298 s of audio after long
   pauses are cut (`ForkDroplineAudio.encodedRecording(at:maxKeptSeconds:)`; the stream's resend and Dropline stay at
-  178 s). The wait is 10 s plus 1 ms per 30 bytes, within the 20 s keyboard or 25 s app budget; a 502–504 or a network
+  178 s). The wait is 10 s plus 1 ms per 30 bytes, capped at what is left of the 20 s keyboard or 25 s app budget (the time spent encoding counts); a 502–504 or a network
   error is sent once more when 5 s or more are left. Any failure falls back to the local engine as above; an empty
   `output.text` means no speech. A parked stream answer is dropped.
 - Logs (`fork-dashscope`) hold timings, byte counts, character counts and failure names, never the key, the

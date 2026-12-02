@@ -9,7 +9,7 @@ Derek 2026-12-02 11:41 的原話：「你可以幫我implement那個Qwen provide
 ## 1. 結論
 
 - 新增可選的非即時模型 `qwen-audio-3.1-asr-flash`，畫面顯示為「Qwen-Audio 3.1 非即時」。保留現有串流模型 `qwen-audio-3.1-asr-flash-message`（「Qwen-Audio 3.1 串流」），並維持為預設值。
-- 選擇非即時模型時，錄音中不送出任何請求，也不顯示即時文字：鍵盤預覽區持續顯示「Listening…」。按 ✓ 後，以單一 HTTPS 請求送出整段錄音，回傳的文字就是最終文字。
+- 選擇非即時模型時，錄音中不送出任何請求，也不顯示即時文字：鍵盤預覽區持續顯示「Listening…」。按 ✓ 後，以單一 HTTPS 請求送出整段錄音，回傳的文字就是最終文字。沒有金鑰時例外：見 4.2，Apple 即時文字照常運作。
 - 兩個模型共用金鑰、主機、語言、字典（熱詞格式相同）與退回本機辨識的規則。非即時模型不支援「過濾語氣詞並潤色」，選擇該模型時隱藏這一列。
 - upstream 檔案改動 0 行。所有修改都在 fork 檔案內：Qwen 設定、辨識入口、即時文字來源、設定頁，以及 `ForkDroplineAudio` 的長度上限參數。
 - 非即時模型的錄音上限是 298 秒（去除長停頓後），超過時退回本機辨識。現有串流重送與 Dropline 仍維持 178 秒。
@@ -154,7 +154,7 @@ DVL 曾量測同一段 217 秒的錄音：`qwen3-asr-flash` 約 8 秒，串流�
 
 ### 4.1 行為
 
-- 鍵盤（開啟 Full Access、iOS 26 自行錄音）：選擇非即時模型且開啟「Show what I say」或「Type as I speak」時，按下聽寫後按鍵區照常切換成預覽，預覽區持續顯示灰色的「Listening…」，直到按 ✓。錄音中不送出網路請求，不啟動 Apple 即時辨識，也不載入 Parakeet（現有 `warmUp` 掛勾已涵蓋）。設計稿沿用既有的 `kb-listening-light`、`kb-listening-dark`。
+- 鍵盤（開啟 Full Access、iOS 26 自行錄音）：選擇非即時模型且開啟「Show what I say」或「Type as I speak」時，按下聽寫後按鍵區照常切換成預覽，預覽區持續顯示灰色的「Listening…」，直到按 ✓。錄音中不送出網路請求，不啟動 Apple 即時辨識，也不載入 Parakeet（現有 `warmUp` 掛勾已涵蓋）。設計稿沿用既有的 `kb-listening-light`、`kb-listening-dark`。（沒有金鑰時除外，見 4.2。）
 - 兩個開關都關閉時，與目前相同：沒有預覽，保留按鍵，錄音中也不送出請求。
 - 開啟「Type as I speak」且輸入欄位接受即時輸入時，錄音中輸入欄位不顯示文字，按 ✓ 後才插入。
 - App 本身的聽寫（Dictate、動作按鈕、控制中心、Siri、轉交 App 的鍵盤聽寫）原本就沒有即時文字，畫面不變。
@@ -194,7 +194,7 @@ upstream 掛勾不修改：`ios/HEXKeyboard/KeyboardLiveDictation.swift` 第 108
 
 - 檔頭說明補充一句：非即時模型時回傳 `ForkDashScopeQuietSource`。
 
-沒有金鑰時仍回傳 nil（與目前相同，Apple 即時文字照常運作），最終文字會因 `notConfigured` 退回本機辨識。
+沒有金鑰時仍回傳 nil（與目前相同）：這是「選擇非即時模型時沒有即時文字」的例外，Apple 即時文字照常運作，最終文字會因 `notConfigured` 退回本機辨識。
 
 ### 4.3 App：不用改
 
@@ -436,18 +436,25 @@ git diff origin/ios-stable --stat -- ios/HEXKeyboard ios/HEXMobile ios/HEXShared
 
 ## 10. Live 測試與未確認的事
 
-目前沒有可用的 DashScope 金鑰，以下項目都未實測。在 `ForkDashScopeLiveAPITests` 新增 `testTheBatchModelTranscribesTheWholeRecording`：缺少 `DASHSCOPE_API_KEY` 時呼叫 `XCTSkip`；以 `encodedRecording(at:maxKeptSeconds: 298)` 編碼 `DASHSCOPE_LIVE_WAV`，經 `ForkDashScopeBatch.recognize` 送出，斷言回傳文字非空，印出耗時、bytes、字數、回應的 `usage` 與 `phys_footprint` 增加量（要小於 8 MB），不印出金鑰。
+2026-12-02 已用 Derek 的北京業務空間主機與公用主機 `dashscope.aliyuncs.com` 各跑一次 live 測試（`ForkDashScopeLiveAPITests` 的 `testTheBatchModelTranscribesTheWholeRecording`、`testTheBatchResponseReportsItsUsage`、`testASixMinuteRecordingShowsTheTooLongError`；缺少 `DASHSCOPE_API_KEY` 時 `XCTSkip`，不印出金鑰與錯誤訊息）。結果如下：
 
-| 未確認 | 有金鑰時如何確認 | 結果不如預期時 |
+| 項目 | 結果 |
+|---|---|
+| `format: "opus"` 搭配 `data:audio/ogg` | 可用，兩個主機都回 200 |
+| 公用主機 `dashscope.aliyuncs.com` | 可用，回 200，`output.text` 相同 |
+| Base64 大小上限 | 189 秒錄音（597,318 bytes 的 Ogg）回 200；298 秒的上限未直接測，約 0.94 MB 的 Ogg |
+| 每秒音訊的 token | 6 秒：輸入 86、輸出 18；9 秒：114、26；189 秒：2,369、483（約每秒 12.5 個輸入 token、2.6 個輸出 token；北京價約 ¥0.06／小時音訊） |
+| 延遲 | 6 秒錄音 0.5–0.8 秒；189 秒錄音 7.3 秒（低於鍵盤 20 秒預算） |
+| 記憶體 | `phys_footprint` 增加 3.3–3.7 MB（低於 8 MB） |
+| 6 分鐘錄音 | 400，`code` 是 `AUDIO_DURATION_TOO_LONG`；5.3 節對照表已加入 |
+| 是否預設潤色 | 不會：含「嗯」「呃」的錄音，這些字都保留在回應中 |
+
+仍待 Derek 實機確認：
+
+| 未確認 | 如何確認 | 結果不如預期時 |
 |---|---|---|
-| `format: "opus"` 搭配 `data:audio/ogg` 是否可用 | live 測試 | 改為 `format: "ogg"` 再跑一次；兩者都不行就停下交回 |
-| 公用主機 `dashscope.aliyuncs.com` 能否呼叫這個模型（文件範例只有業務空間主機） | 以 `DASHSCOPE_HOST=dashscope.aliyuncs.com` 執行一次 live 測試 | 停下交回（需決定是否要求使用業務空間主機） |
-| Base64 編碼後的大小上限 | 298 秒錄音約 1.2 MB，遠低於 `qwen3-asr-flash` 的 10 MB，風險低 | 回傳 400 時記下錯誤碼並交回 |
-| 每秒音訊換算幾個 token、每分鐘多少錢 | live 測試印出 `usage` | 只回報數字，不修改程式 |
-| 延遲（DVL 的 8 秒是 `qwen3-asr-flash` 的數字） | live 測試印出耗時；Derek 實機使用一週後查看 log | 3 分鐘錄音超過 20 秒時回報，討論是否加大鍵盤預算 |
+| 鍵盤實機的延遲與記憶體 | 實機使用一週後查看 log 與 `KeyboardProbeLog` 的 `footprint` 行 | 3 分鐘錄音超過 20 秒時回報，討論是否加大鍵盤預算 |
 | 準確度、粵語、中英混說，與串流比較 | Derek 實機比較 | 不修改程式 |
-| 錯誤回應的 `code` 欄位與「太長」的錯誤碼 | 在 live 測試中送出一段 6 分鐘錄音（只在這個測試裡略過 298 秒檢查） | 修正 5.3 節對照表 |
-| `qwen-audio-3.1-asr-flash` 是否預設就會潤色 | 比較含語氣詞的錄音 | 不修改程式，回報給 Derek |
 
 ## 11. 測試指令
 
@@ -551,7 +558,7 @@ QA（獨立 subagent）：
 
 | 選項 | 優點 | 缺點 |
 |---|---|---|
-| A. 去除長停頓後 298 秒（DVL Mac 與整段重送的上限） | 用到模型的 5 分鐘上限；3 分鐘以上的聽寫（DVL 有 217 秒紀錄）也能走 Qwen | 要為 `ForkDroplineAudio.encodedRecording` 新增一個參數（fork 檔） |
+| A. 去除長停頓後 298 秒（DVL Mac 的上限；只用於非即時模型，串流重送維持 178 秒） | 用到模型的 5 分鐘上限；3 分鐘以上的聽寫（DVL 有 217 秒紀錄）也能走 Qwen | 要為 `ForkDroplineAudio.encodedRecording` 新增一個參數（fork 檔） |
 | B. 178 秒，與 Dropline 及串流重送相同 | 不修改 `ForkDroplineAudio` | 約 3 分鐘的聽寫會退回本機 |
 
 推薦 A。
