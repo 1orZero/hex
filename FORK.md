@@ -43,7 +43,7 @@ whoever resolves a tag merge knows what to keep.
   `ios/HEXMobileTests/ForkDropline*Tests.swift`: the Dropline private API provider.
 - `ios/HEXShared/Fork/ForkDashScope*.swift` (settings, requests, batch, client, vocabulary, recognition, live words),
   `ios/HEXKeyboard/Fork/ForkKeyboardDashScope.swift`, `ios/HEXMobile/Fork/ForkDashScopeSettingsCard.swift`,
-  `ios/HEXMobile/Fork/ForkDashScopePage.swift`, and `ios/HEXMobileTests/Fork/ForkDashScope*Tests.swift` (including `ForkDashScopeBatch.swift` and
+  `ios/HEXMobile/Fork/ForkDashScopePage.swift`, and `ios/HEXMobileTests/Fork/ForkDashScope*Tests.swift` (including
   `ForkDashScopeBatchTests.swift`): the Qwen
   (DashScope Beijing) provider. `ios/HEXMobile/Fork/ForkDroplineLocalTranscribing.swift` and
   `ios/HEXShared/Fork/ForkDroplineSettings.swift` also carry Qwen's app hook and the Qwen/Dropline exclusion.

@@ -310,6 +310,14 @@ final class ForkDashScopeBatchTests: XCTestCase {
         XCTAssertEqual(http.requests.count, 1)
     }
 
+    func testAnExpiredBudgetSendsNothing() async throws {
+        http.enqueue(answer("qa-unused"))
+        let result = try await recognize(makeRecognition(), budget: .zero)
+        guard case .local(_, let fallback) = result else { return XCTFail("expected local") }
+        XCTAssertEqual(fallback, .timeout)
+        XCTAssertTrue(http.requests.isEmpty)
+    }
+
     func testTooLongToEncodeSendsNothing() async throws {
         var recognition = makeRecognition()
         recognition.encodeBatch = { _ in throw ForkDroplineFailure.tooLong }

@@ -103,6 +103,7 @@ nonisolated enum ForkDashScopeBatch {
         var remaining = limit
         for attempt in 1...2 {
             let wait = min(timeout(bytes: audio.count), remaining)
+            guard wait > .zero else { throw ForkDashScopeFailure.timeout }
             let built = try request(host: host, key: key, audio: audio, words: words, settings: settings, timeout: wait)
             do {
                 return try await forkDashScope(within: wait, clock: clock) {
@@ -110,12 +111,9 @@ nonisolated enum ForkDashScopeBatch {
                     return try answer(data: data, status: response.statusCode)
                 }
             } catch {
-                if error is CancellationError { throw error }
+                if error is CancellationError || Task.isCancelled { throw CancellationError() }
                 var failure = error as? ForkDashScopeFailure ?? .network
-                if let urlError = error as? URLError {
-                    if urlError.code == .cancelled { throw CancellationError() }
-                    if urlError.code == .timedOut { failure = .timeout }
-                }
+                if (error as? URLError)?.code == .timedOut { failure = .timeout }
                 remaining = limit - started.duration(to: .now)
                 guard attempt == 1, failure.isRetryable, remaining >= retryFloor else { throw failure }
             }

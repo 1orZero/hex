@@ -6,6 +6,8 @@
 
 Derek 2026-12-02 11:41 的原話：「你可以幫我implement那個Qwen provider，但是非real time，就是non real time的model嗯，然後當它跑的時候，我們可以不用顯示那個real time text。(ios app)」
 
+**2026-12-02 實作後補充：** 第 2 節與其他章節中的「未實測」「未確認」是撰寫計畫當時的狀態；第 10 節記錄了同日的 live 測試結果，以第 10 節為準。
+
 ## 1. 結論
 
 - 新增可選的非即時模型 `qwen-audio-3.1-asr-flash`，畫面顯示為「Qwen-Audio 3.1 非即時」。保留現有串流模型 `qwen-audio-3.1-asr-flash-message`（「Qwen-Audio 3.1 串流」），並維持為預設值。
@@ -156,7 +158,7 @@ DVL 曾量測同一段 217 秒的錄音：`qwen3-asr-flash` 約 8 秒，串流�
 
 - 鍵盤（開啟 Full Access、iOS 26 自行錄音）：選擇非即時模型且開啟「Show what I say」或「Type as I speak」時，按下聽寫後按鍵區照常切換成預覽，預覽區持續顯示灰色的「Listening…」，直到按 ✓。錄音中不送出網路請求，不啟動 Apple 即時辨識，也不載入 Parakeet（現有 `warmUp` 掛勾已涵蓋）。設計稿沿用既有的 `kb-listening-light`、`kb-listening-dark`。（沒有金鑰時除外，見 4.2。）
 - 兩個開關都關閉時，與目前相同：沒有預覽，保留按鍵，錄音中也不送出請求。
-- 開啟「Type as I speak」且輸入欄位接受即時輸入時，錄音中輸入欄位不顯示文字，按 ✓ 後才插入。
+- 開啟「Type as I speak」且輸入欄位接受即時輸入時，錄音中輸入欄位不顯示文字，按 ✓ 後才插入。只開「Type as I speak」且欄位接受即時輸入時，upstream 本來就不顯示預覽（`LiveDictation.swift` 既有行為），所以錄音中沒有任何文字。
 - App 本身的聽寫（Dictate、動作按鈕、控制中心、Siri、轉交 App 的鍵盤聽寫）原本就沒有即時文字，畫面不變。
 
 ### 4.2 鍵盤：要改的檔案
@@ -444,7 +446,7 @@ git diff origin/ios-stable --stat -- ios/HEXKeyboard ios/HEXMobile ios/HEXShared
 | 公用主機 `dashscope.aliyuncs.com` | 可用，回 200，`output.text` 相同 |
 | Base64 大小上限 | 189 秒錄音（597,318 bytes 的 Ogg）回 200；298 秒的上限未直接測，約 0.94 MB 的 Ogg |
 | 每秒音訊的 token | 6 秒：輸入 86、輸出 18；9 秒：114、26；189 秒：2,369、483（約每秒 12.5 個輸入 token、2.6 個輸出 token；北京價約 ¥0.06／小時音訊） |
-| 延遲 | 6 秒錄音 0.5–0.8 秒；189 秒錄音 7.3 秒（低於鍵盤 20 秒預算） |
+| API 呼叫耗時（不含編碼） | 6 秒錄音 0.5–0.8 秒；189 秒錄音 7.3 秒。含編碼的鍵盤端到端延遲未驗證，待實機 |
 | 記憶體 | `phys_footprint` 增加 3.3–3.7 MB（低於 8 MB） |
 | 6 分鐘錄音 | 400，`code` 是 `AUDIO_DURATION_TOO_LONG`；5.3 節對照表已加入 |
 | 是否預設潤色 | 不會：含「嗯」「呃」的錄音，這些字都保留在回應中 |
@@ -453,7 +455,7 @@ git diff origin/ios-stable --stat -- ios/HEXKeyboard ios/HEXMobile ios/HEXShared
 
 | 未確認 | 如何確認 | 結果不如預期時 |
 |---|---|---|
-| 鍵盤實機的延遲與記憶體 | 實機使用一週後查看 log 與 `KeyboardProbeLog` 的 `footprint` 行 | 3 分鐘錄音超過 20 秒時回報，討論是否加大鍵盤預算 |
+| 鍵盤實機的端到端延遲（含編碼）與記憶體 | 實機使用一週後查看 log 與 `KeyboardProbeLog` 的 `footprint` 行 | 3 分鐘錄音超過 20 秒時回報，討論是否加大鍵盤預算 |
 | 準確度、粵語、中英混說，與串流比較 | Derek 實機比較 | 不修改程式 |
 
 ## 11. 測試指令
