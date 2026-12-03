@@ -169,11 +169,17 @@ pub fn last_fallback() -> Option<Fallback> {
 }
 
 /// Uses Dropline for dictation, or stops using it. Using it stops
-/// Qwen3-ASR-Flash: one dictation goes to one cloud service.
+/// Qwen3-ASR-Flash once Dropline is saved as selected: one dictation goes to
+/// one cloud service, and [`cloud`] prefers Dropline if that step fails.
 pub fn select(selected: bool) -> Result<(), String> {
+    set_selected(selected)?;
     if selected {
         crate::fork::qwen3::deselect();
     }
+    Ok(())
+}
+
+fn set_selected(selected: bool) -> Result<(), String> {
     let mut state = state();
     let Some(provider) = state.provider.as_mut() else {
         return Err("沒有設定 Dropline 私人 API".into());

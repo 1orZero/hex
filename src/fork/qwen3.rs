@@ -90,11 +90,30 @@ pub(crate) fn set_fallback(fallback: Option<Fallback>) {
 }
 
 /// Uses Qwen3-ASR-Flash for dictation, or stops using it. Using it stops
-/// Dropline: one dictation goes to one cloud service.
+/// Dropline: one dictation goes to one cloud service. When Qwen3-ASR-Flash
+/// cannot be selected after Dropline was stopped, Dropline is selected again.
 pub fn select(selected: bool) -> Result<(), String> {
-    if selected && dropline::selected() {
+    if !selected {
+        return set_selected(false);
+    }
+    if provider().is_none() {
+        return Err("沒有設定 Qwen3-ASR-Flash".into());
+    }
+    let dropline_was_selected = dropline::selected();
+    if dropline_was_selected {
         dropline::select(false)?;
     }
+    let result = set_selected(true);
+    if result.is_err()
+        && dropline_was_selected
+        && let Err(error) = dropline::select(true)
+    {
+        tracing::warn!(%error, "could not select Dropline again");
+    }
+    result
+}
+
+fn set_selected(selected: bool) -> Result<(), String> {
     let mut state = state();
     let Some(provider) = state.provider.as_mut() else {
         return Err("沒有設定 Qwen3-ASR-Flash".into());
@@ -134,7 +153,8 @@ pub fn save(host: &str, key: &str) -> Result<(), String> {
     }
     request::check_key(&client::Http, &host, key)?;
     let account = dropline::keychain_account();
-    let previous = keychain::read(KEYCHAIN_SERVICE, &account).ok().flatten();
+    let previous = keychain::read(KEYCHAIN_SERVICE, &account)
+        .map_err(|error| format!("讀不到鑰匙圈的金鑰：{error}"))?;
     keychain::write(KEYCHAIN_SERVICE, &account, key)?;
     let provider = Provider {
         host,
@@ -157,16 +177,16 @@ pub fn save(host: &str, key: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Removes the service and its key.
+/// Removes the service and its key. The key goes first, so a failure leaves
+/// the service listed and the deletion can be tried again.
 pub fn delete() -> Result<(), String> {
+    keychain::delete(KEYCHAIN_SERVICE, &dropline::keychain_account())?;
     store::remove().map_err(|error| format!("無法刪除設定：{error}"))?;
-    {
-        let mut state = state();
-        state.provider = None;
-        state.key = None;
-        state.fallback = None;
-    }
-    keychain::delete(KEYCHAIN_SERVICE, &dropline::keychain_account())
+    let mut state = state();
+    state.provider = None;
+    state.key = None;
+    state.fallback = None;
+    Ok(())
 }
 
 /// The text of one dictation's clip (16 kHz mono) from DashScope.

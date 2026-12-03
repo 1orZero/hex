@@ -23,10 +23,14 @@ fn path() -> Option<PathBuf> {
 pub(super) fn load() -> Option<Provider> {
     let bytes = std::fs::read(path()?).ok()?;
     match serde_json::from_slice::<Saved>(&bytes) {
-        Ok(saved) => Some(Provider {
+        Ok(saved) if super::request::is_beijing(&saved.host) => Some(Provider {
             host: saved.host,
             selected: saved.selected,
         }),
+        Ok(_) => {
+            tracing::warn!("ignoring Qwen3-ASR-Flash settings with an unsupported host");
+            None
+        }
         Err(error) => {
             tracing::warn!(%error, "ignoring an unreadable Qwen3-ASR-Flash settings file");
             None

@@ -214,7 +214,8 @@ Only `dashscope.aliyuncs.com` and `<workspace>.cn-beijing.maas.aliyuncs.com` hos
   Traditional Chinese with the same rules as Dropline's and replaces the local text; corrections, modes,
   transformations, and paste are unchanged. No live text is shown or sent while it is selected.
 - Vocabulary terms go in a `system` message (`", "`-joined, whole words, at most 3,000 characters).
-  A reply that only reads the terms back is no speech: nothing is inserted and the local model does not run.
+  A reply that echoes a qualifying run of at least two terms is no speech: nothing is inserted and the local
+  model does not run.
 - Limits: 298 s of audio after pause shortening and 10 MiB of Data URI (`TooLong`); each wait is 10 s plus
   1 ms per 30 Ogg bytes, within a 25 s budget per dictation. 502, 503, 504 and network errors are sent once
   more when 5 s of the budget is left; timeouts, 429, refused keys, and too long recordings are not.

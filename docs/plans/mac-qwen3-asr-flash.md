@@ -287,8 +287,8 @@ upstream 掛勾（`parakeet.rs` 的 `job`／`local`／`wait`、`output.rs` 的 `
 - `in_use(ui)`：改為 `ui.live() && dropline::cloud_selected()`。
 - `model_name`：依 `dropline::cloud()` 回傳 `dropline::NAME` 或 `qwen3::NAME`，未選用時回傳原名稱。
 - `status`：依 `dropline::cloud()` 取得 `dropline::last_fallback()` 或 `qwen3::last_fallback()`，其餘邏輯不變。
-- `general_row` 更名為 `general_rows(ui, p) -> Vec<El>`：`!ui.live()` 時回傳空 Vec。Dropline 已設定時保留現有的「使用 Dropline 辨識」開關（不變）；Qwen3 已設定時另加「使用 Qwen3-ASR-Flash 辨識」，key 為 `fork-qwen3-switch`，圖示為 `GLOBE`，不附說明文字，切換時呼叫 `qwen3::select(!on)`。Qwen3 錯誤前綴為 `"無法切換 Qwen3-ASR-Flash："`；任一開關切換成功時，皆清除以任一前綴開頭的 `ui.error`。
-- `section`：`body` 之後加上一條分隔線 `row().key("fork-providers-sep").h(p.hair).fill(p.k.c.border_weak)`（與 `picker/list.rs` 分隔線一致），再接 `super::qwen3::body(ui, p)`。Dropline 的 `form.error` 列維持在區段最末。
+- `general_row` 更名為 `general_rows(ui, p) -> Vec<CardRow>`：`!ui.live()` 時回傳空 Vec。Dropline 已設定時保留現有的「使用 Dropline 辨識」開關（不變）；Qwen3 已設定時另加「使用 Qwen3-ASR-Flash 辨識」，key 為 `fork-qwen3-switch`，圖示為 `GLOBE`，不附說明文字，切換時呼叫 `qwen3::select(!on)`。Qwen3 錯誤前綴為 `"無法切換 Qwen3-ASR-Flash："`；任一開關切換成功時，皆清除以任一前綴開頭的 `ui.error`。
+- `section`：`body` 之後加上一條分隔線 `el().key("fork-providers-sep").h(p.hair).w_full().fill(p.k.c.border_weak).a11y_hidden()`（與 `picker/list.rs` 分隔線一致），再接 `super::qwen3::body(ui, p)`。Dropline 的 `form.error` 列維持在區段最末。
 - `use_dropline` 與 Dropline 刪除邏輯不變（互斥於 `dropline::select` 處理）。
 
 `src/rune_ui/fork_dropline/qwen3.rs`（僅限 macOS）：
@@ -314,10 +314,10 @@ if let Some(row) = super::fork_dropline::general_row(ui, p) {
 }
 // 改成（2 行）
 #[cfg(target_os = "macos")]
-rows.extend(super::fork_dropline::general_rows(ui, p).into_iter().map(CardRow::from));
+rows.extend(super::fork_dropline::general_rows(ui, p));
 ```
 
-回傳多個 El 而非包進單一 `col`，是因為 `card` 會在每兩列之間插入分隔線（`controls.rs` 的 `card`），放進 `col` 會少一條分隔線。其餘 upstream 檔案不更動。完成後執行 `git diff origin/stable --stat -- ':!src/fork' ':!src/rune_ui/fork_dropline*' ':!FORK.md' ':!docs'`，輸出只能出現 `src/rune_ui/general.rs`（D1 選 B 時應為空）。
+回傳多列（`CardRow`）而非包進單一 `col`，是因為 `card` 會在每兩列之間插入分隔線（`controls.rs` 的 `card`），放進 `col` 會少一條分隔線。其餘 upstream 檔案不更動。完成後執行 `git diff origin/stable --stat -- ':!src/fork' ':!src/rune_ui/fork_dropline*' ':!FORK.md' ':!docs'`，輸出只能出現 `src/rune_ui/general.rs`（D1 選 B 時應為空）。
 
 ## 5. 介面文字
 
@@ -457,11 +457,12 @@ git diff origin/stable --stat -- ':!src/fork' ':!src/rune_ui/fork_dropline*' ':!
 
 ```sh
 mkdir -p <scratch>
-say -v Mei-Jia "這是 Qwen 的測試錄音，今天天氣很好。" -o <scratch>/qa-qwen3.aiff
+say -v Meijia "這是 Qwen 的測試錄音，今天天氣很好。" -o <scratch>/qa-qwen3.aiff
 afconvert -f WAVE -d LEI16@16000 -c 1 <scratch>/qa-qwen3.aiff <scratch>/qa-qwen3-zh.wav
 # 金鑰只放在環境變數，不寫進檔案、指令記錄或回報
+# 有 cargo-nextest 時：scripts/check --run-ignored only live_qwen3；沒有時：
 QWEN3_LIVE_WAV=<scratch>/qa-qwen3-zh.wav \
-  scripts/check --run-ignored only live_qwen3
+  cargo test --locked --bin hex live_qwen3 -- --ignored --nocapture
 ```
 
 `DASHSCOPE_API_KEY` 與 `DASHSCOPE_HOST` 由測試者注入環境變數，指令中不展開。公用主機與北京業務空間主機各執行一次；PR 只記錄「公用主機」「業務空間主機」與結果，不寫入主機名稱。
@@ -489,7 +490,7 @@ Qwen3 的畫面僅在 `ui.live()` 為 true 時繪製，scene 與測試不繪製�
 
 ## 11. FORK.md
 
-- 上方表格：將 `src/rune_ui/general.rs` 的 `basics` 列改寫掛勾內容（`rows.extend(super::fork_dropline::general_rows(ui, p).into_iter().map(CardRow::from));`，2 行），用途改為「General 每個已設定雲端服務的開關（使用 Dropline 辨識、使用 Qwen3-ASR-Flash 辨識）」。表格前段落將「Qwen3-ASR-Flash（見 "Qwen3-ASR-Flash (DashScope)"）」加入掛勾所屬功能清單，並註明其沿用 Dropline 掛勾。其餘列不變（掛勾位置未改）。
+- 上方表格：將 `src/rune_ui/general.rs` 的 `basics` 列改寫掛勾內容（`rows.extend(super::fork_dropline::general_rows(ui, p));`，2 行），用途改為「General 每個已設定雲端服務的開關（使用 Dropline 辨識、使用 Qwen3-ASR-Flash 辨識）」。表格前段落將「Qwen3-ASR-Flash（見 "Qwen3-ASR-Flash (DashScope)"）」加入掛勾所屬功能清單，並註明其沿用 Dropline 掛勾。其餘列不變（掛勾位置未改）。
 - 「Fork-only files」加入：`src/fork/qwen3.rs`、`src/fork/qwen3/`、`src/rune_ui/fork_dropline/qwen3.rs`、`docs/design/mac-qwen3-asr-flash.pen` 與 `docs/design/mac-qwen3-asr-flash/`。
 - 新增「Qwen3-ASR-Flash (DashScope)」一節（English，寫法比照 Dropline 一節）：說明功能、請求格式、上限與重試、互斥邏輯、儲存位置（`fork/dashscope-qwen3.json`、鑰匙圈 service `anomaly.hex.fork.dashscope`、account 為資料夾路徑）、History 名稱，以及與 iOS 的差異（第 2.1 節）。
 - 「Dropline private API › Mac」一節補上一句：`fork::dropline` 的 `job`／`wait` 同時是 Qwen3-ASR-Flash 的分流點，live text 與「失敗時改用」皆以是否選用任一雲端服務為準。
