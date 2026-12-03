@@ -19,7 +19,7 @@
 - 在模型選擇器底部的「自訂辨識服務」區段中，於 Dropline 列下方新增一列「Qwen3-ASR-Flash」。新增時填入主機與 API 金鑰；儲存前先以該金鑰呼叫一次免費的 `GET /compatible-mode/v1/models` 驗證，失敗時不儲存任何資料。
 - 選用 Qwen3-ASR-Flash 時，聽寫結束後將整段錄音（縮短長停頓後的 24 kbit/s Ogg Opus）以單次 `POST https://<主機>/compatible-mode/v1/chat/completions`（model `qwen3-asr-flash`）送出。回傳文字轉為正體中文後取代本機文字，後續的修正、模式、轉換與貼上流程維持不變。
 - Dropline、Qwen3-ASR-Flash 與本機模型三者互斥：同一次聽寫只走單一雲端服務。選用其中一個雲端服務時，另一個即取消選用；在選擇器或選單列改選本機模型時，兩個雲端服務皆取消選用。
-- 程式重用 Dropline 的 seam：upstream 掛勾沿用現有的 `fork::dropline::*` 呼叫，由 `src/fork/dropline.rs` 依目前選用的服務分流。upstream 檔案的更動：`src/fork.rs`（模組註冊）、`src/rune_ui.rs`（`poll` 加 1 行，見第 4.8 節）與 `src/rune_ui/general.rs` 中既有的 fork 掛勾從 4 行改為 2 行（第 14 節 D1 推薦選項 A；若選 B，upstream 改動為 0 行）。
+- 程式重用 Dropline 的 seam：upstream 掛勾沿用現有的 `fork::dropline::*` 呼叫，由 `src/fork/dropline.rs` 依目前選用的服務分流。upstream 檔案的更動：`src/rune_ui.rs`（`poll` 加 1 行，見第 4.8 節）與 `src/rune_ui/general.rs` 中既有的 fork 掛勾從 4 行改為 2 行（第 14 節 D1 推薦選項 A；若選 B，只剩 `src/rune_ui.rs`）。`src/fork.rs` 是 fork 自己的檔案（加入 `pub mod qwen3;`），不算 upstream 改動，但會出現在 diff 輸出中。
 - 視窗中的 fork 畫面在 scene 與測試裡不會繪製（`Ui::live()` 為 false），因此 golden 不變。
 
 ## 2. 參考來源
@@ -87,7 +87,7 @@
 | `FORK.md` | 修改 | 第 11 節 |
 | `docs/design/mac-qwen3-asr-flash.pen`、`docs/design/mac-qwen3-asr-flash/*.png` | 已在本計畫分支 | 設計稿 |
 
-不改：`Cargo.toml`、`Cargo.lock`（不新增套件，base64 自行實作約 15 行）、`src/parakeet.rs`、`src/dictation.rs`、`src/dictation/modes/output.rs`、`src/rune_ui/picker*.rs`、`src/rune_ui.rs`、`src/macos_rune.rs`、`scripts/*-exceptions.txt`、labs、`site/`、`docs/features/`。新檔置於 `src/rune_ui/fork_dropline/` 子資料夾，因此 `src/rune_ui` 的檔案數維持 62。
+不改：`Cargo.toml`、`Cargo.lock`（不新增套件，base64 自行實作約 15 行）、`src/parakeet.rs`、`src/dictation.rs`、`src/dictation/modes/output.rs`、`src/rune_ui/picker*.rs`、`src/macos_rune.rs`、`scripts/*-exceptions.txt`、labs、`site/`、`docs/features/`。新檔置於 `src/rune_ui/fork_dropline/` 子資料夾，因此 `src/rune_ui` 的檔案數維持 62。
 
 ### 4.2 `src/fork/qwen3.rs`
 
@@ -451,7 +451,7 @@ git diff origin/stable --stat
 git diff origin/stable --stat -- ':!src/fork' ':!src/rune_ui/fork_dropline*' ':!FORK.md' ':!docs'
 ```
 
-輸出只能列出 `src/fork.rs`、`src/rune_ui.rs` 與 `src/rune_ui/general.rs`（D1 選 A）；D1 選 B 時不含 `general.rs`。
+輸出只能列出 `src/fork.rs`（fork 檔）、`src/rune_ui.rs` 與 `src/rune_ui/general.rs`（D1 選 A）；D1 選 B 時不含 `general.rs`。
 
 ### 10.3 Live 測試（金鑰由測試者提供）
 
@@ -505,7 +505,7 @@ Qwen3 的畫面僅在 `ui.live()` 為 true 時繪製，scene 與測試不繪製�
 3. 選用 Qwen3-ASR-Flash 時，單次聽寫只送出一個 HTTPS 請求（重試時兩個），錄音期間無任何請求、無本機串流、無即時文字。
 4. 失敗、逾時或錄音過長時，插入本機模型對同一段錄音的轉寫文字並顯示原因；空字串與 echo 不插入也不退回；取消聽寫不送出請求。
 5. Dropline 的行為與既有測試維持不變；選用 Qwen3 時會議維持使用本機模型。
-6. upstream 檔案改動僅限第 4.8 節那一處（D1 選 A），或無任何改動（D1 選 B）。
+6. upstream 檔案改動僅限第 4.8 節的 `src/rune_ui/general.rs`（D1 選 A）與 `src/rune_ui.rs` 的 `poll` 1 行。
 7. log、測試輸出、PR 與回報中不含金鑰、業務空間主機名稱、DashScope 錯誤訊息與聽寫文字。
 8. golden 未變更。
 9. FORK.md 已依第 11 節更新。
@@ -514,7 +514,7 @@ Qwen3 的畫面僅在 `ui.live()` 為 true 時繪製，scene 與測試不繪製�
 
 - 同一測試或問題連續修正 2 次仍失敗。
 - 遇到計畫未涵蓋的設計決定，或程式碼與計畫描述的位置、名稱不符。
-- 需要修改第 4.1 節「不改」清單內的檔案，或 upstream 改動超出第 4.8 節範圍。
+- 需要修改第 4.1 節「不改」清單內的檔案，或 upstream 改動超出第 4.8 節與 `src/rune_ui.rs` `poll` 掛勾的範圍。
 - live 測試顯示業務空間主機不接受 `/compatible-mode/v1/models` 或 `/compatible-mode/v1/chat/completions`。
 - 任何 golden 發生變更。
 
