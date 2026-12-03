@@ -460,7 +460,10 @@ mkdir -p <scratch>
 say -v Meijia "這是 Qwen 的測試錄音，今天天氣很好。" -o <scratch>/qa-qwen3.aiff
 afconvert -f WAVE -d LEI16@16000 -c 1 <scratch>/qa-qwen3.aiff <scratch>/qa-qwen3-zh.wav
 # 金鑰只放在環境變數，不寫進檔案、指令記錄或回報
-# 有 cargo-nextest 時：scripts/check --run-ignored only live_qwen3；沒有時：
+# 有 cargo-nextest 時：
+QWEN3_LIVE_WAV=<scratch>/qa-qwen3-zh.wav \
+  scripts/check --run-ignored only live_qwen3
+# 沒有時：
 QWEN3_LIVE_WAV=<scratch>/qa-qwen3-zh.wav \
   cargo test --locked --bin hex live_qwen3 -- --ignored --nocapture
 ```
