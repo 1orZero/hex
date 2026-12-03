@@ -125,6 +125,29 @@ final class ForkTranscriptRulesTests: XCTestCase {
         XCTAssertEqual(stages.formatted, "")
     }
 
+    func testPortugueseDictationAndTranslationKeepMeaningfulUm() async throws {
+        let portuguese = DictationPipeline(style: .polished, language: "pt-BR")
+        XCTAssertEqual(portuguese.format("Compre um livro.", language: "pt-BR"), "Compre um livro.")
+        XCTAssertEqual(portuguese.format("Um", language: "pt-BR"), "Um.")
+
+        let restore = try configurePipeline(translationTarget: "pt-PT")
+        defer { restore() }
+        let stub = StubTranslator()
+        let translated = "Um guia para每一個人, uh, funciona."
+        stub.replies = [.success(translated)]
+        let stages = await DictationPipeline(style: .polished, language: "zh-TW", translationEngine: stub.engine)
+            .run("這本手冊對大家都有幫助。")
+        XCTAssertEqual(stages.translated, translated)
+        XCTAssertEqual(stages.formatted, "Um guia para 每一個人, funciona.")
+    }
+
+    func testNotesDropAnEntireFillerOnlyListButKeepMixedItems() {
+        let notes = DictationPipeline(style: .notes, language: "zh-TW")
+        XCTAssertEqual(notes.format("呃。呃。", language: "zh-TW"), "")
+        XCTAssertEqual(notes.format("1. 呃\n2. 呃", language: "zh-TW"), "")
+        XCTAssertEqual(notes.format("呃。請用Hex打字。", language: "zh-TW"), "- 呃\n- 請用 Hex 打字")
+    }
+
     private func configurePipeline(translationTarget: String? = nil) throws -> () -> Void {
         let group = KeyboardBridge.appGroup
         let defaults = try XCTUnwrap(UserDefaults(suiteName: group))

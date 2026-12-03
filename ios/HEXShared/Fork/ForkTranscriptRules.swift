@@ -27,9 +27,6 @@ nonisolated enum ForkTranscriptRules {
     private static let chinesePause = try! NSRegularExpression(pattern:
         #"(\#(lineStart)|[，,。！？!?；;][ \t]*)((?:[啊嗯哎欸誒诶呃][，,。][ \t]*)+)(?=[\p{L}\p{N}])"#
     )
-    private static let englishPause = try! NSRegularExpression(pattern:
-        #"(\#(lineStart)|[，,。！？!?；;][ \t]*|\.[ \t]+|[ \t]+)(?:(?:[Uu]m+|[Uu]h+)(?:[，,][ \t]*|[.?][ \t]+|[ \t]+))+(?=[\p{L}\p{N}])([a-z]+(?!\#(asciiWord)))?"#
-    )
     private static let sentenceStarters: Set<String> = [
         "a", "actually", "after", "are", "can", "could", "do", "how", "is", "it", "let",
         "not", "please", "so", "that", "the", "there", "this", "we", "what", "when",
@@ -38,13 +35,45 @@ nonisolated enum ForkTranscriptRules {
     private static let orphanedStart = try! NSRegularExpression(pattern:
         #"^(?:[，,、。；;：:\#(jsWhitespace)]|\.(?=[\#(jsWhitespace)])|呃(?=[，,][ \t]*[，,]))+"#
     )
-    private static let onlyFillers = try! NSRegularExpression(pattern:
-        #"^[\#(jsWhitespace)]*(?:(?:啊[，,][\#(jsWhitespace)]*啊|呃|[Uu]m+|[Uu]h+)[，,。. \t\n]*)+\z"#
-    )
     private static let startingAh = try! NSRegularExpression(pattern: #"^(?:啊[，,][ \t]*)+"#)
+    private static let noteMarker = try! NSRegularExpression(pattern: #"^(?:[-•]|[0-9]+\.)(?: |(?=\#(cjk)))"#)
 
-    static func apply(_ text: String, style: DictationStyle) -> String {
-        style == .verbatim ? text : removeFillers(spaceCjk(text))
+    private struct FillerPatterns {
+        let englishPause: NSRegularExpression
+        let onlyFillers: NSRegularExpression
+
+        init(um: String) {
+            englishPause = try! NSRegularExpression(pattern:
+                #"(\#(lineStart)|[，,。！？!?；;][ \t]*|\.[ \t]+|[ \t]+)(?:(?:\#(um)|[Uu]h+)(?:[，,][ \t]*|[.?][ \t]+|[ \t]+))+(?=[\p{L}\p{N}])([a-z]+(?!\#(asciiWord)))?"#
+            )
+            onlyFillers = try! NSRegularExpression(pattern:
+                #"^[\#(jsWhitespace)]*(?:(?:啊[，,][\#(jsWhitespace)]*啊|呃|\#(um)|[Uu]h+)[，,。. \t\n]*)+\z"#
+            )
+        }
+    }
+
+    private static let defaultFillers = FillerPatterns(um: "[Uu]m+")
+    private static let portugueseFillers = FillerPatterns(um: "[Uu]m{2,}")
+
+    static func apply(_ text: String, style: DictationStyle, language: String?) -> String {
+        guard style != .verbatim else { return text }
+        let languageCode = language.flatMap { Locale(identifier: $0).language.languageCode?.identifier }
+        let fillers = languageCode == "pt" ? portugueseFillers : defaultFillers
+        let spaced = spaceCjk(text)
+        if style == .notes {
+            let lines = spaced.split(whereSeparator: \.isNewline)
+            if !lines.isEmpty, lines.allSatisfy({ line in
+                let item = String(line)
+                let range = NSRange(location: 0, length: item.utf16.count)
+                let marker = noteMarker.rangeOfFirstMatch(in: item, range: range)
+                guard marker.location != NSNotFound else { return false }
+                let body = (item as NSString).substring(from: NSMaxRange(marker))
+                return removeFillers(body, using: fillers).isEmpty
+            }) {
+                return ""
+            }
+        }
+        return removeFillers(spaced, using: fillers)
     }
 
     static func spaceCjk(_ text: String) -> String {
@@ -54,24 +83,28 @@ nonisolated enum ForkTranscriptRules {
     }
 
     static func removeFillers(_ text: String) -> String {
+        removeFillers(text, using: defaultFillers)
+    }
+
+    private static func removeFillers(_ text: String, using fillers: FillerPatterns) -> String {
         let stripped = replacing(orphanedStart, in: text, with: "")
         let input = stripped as NSString
         let range = NSRange(location: 0, length: input.length)
-        if onlyFillers.firstMatch(in: stripped, range: range) != nil { return "" }
+        if fillers.onlyFillers.firstMatch(in: stripped, range: range) != nil { return "" }
 
         var result = ""
         var start = 0
         for quote in quoted.matches(in: stripped, range: range) {
             let part = input.substring(with: NSRange(location: start, length: quote.range.location - start))
-            result += cleanUnquoted(part, first: start == 0)
+            result += cleanUnquoted(part, first: start == 0, englishPause: fillers.englishPause)
             result += input.substring(with: quote.range)
             start = NSMaxRange(quote.range)
         }
-        result += cleanUnquoted(input.substring(from: start), first: start == 0)
+        result += cleanUnquoted(input.substring(from: start), first: start == 0, englishPause: fillers.englishPause)
         return replacing(orphanedStart, in: result, with: "")
     }
 
-    private static func cleanUnquoted(_ text: String, first: Bool) -> String {
+    private static func cleanUnquoted(_ text: String, first: Bool, englishPause: NSRegularExpression) -> String {
         let chinese = replacing(chinesePause, in: text) { match, input in
             let prefix = input.substring(with: match.range(at: 1))
             let sounds = input.substring(with: match.range(at: 2))
