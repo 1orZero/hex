@@ -347,6 +347,7 @@ release_of() { [ "$1" = "$MOCK_HEAD" ] && printf 'v3.5.2\n'; }
 sync_upstream() { printf 'forbidden sync\n' >>"$MOCK_DATA/events"; return 99; }
 EOF
 cat >"$work/nightly/lib/mac.sh" <<'EOF'
+mac_old_app="$HEX_FORK_HOME/qa Applications/Hex.app"
 mac_detect_install() { mac_source=; }
 mac_build() { printf 'build %s %s\n' "$candidate" "$release_tag" >>"$MOCK_DATA/events"; }
 mac_install() { printf 'install allowed=%s\n' "$allow_identity_change" >>"$MOCK_DATA/events"; }
