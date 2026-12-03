@@ -513,10 +513,10 @@ A Capy automation runs `~/.hex-fork/repo/fork/daily.sh` every day at 22:00 Asia/
 2. iOS sync: fetch `origin/ios-stable` and upstream's `ios-beta-appstore-*` tags, then take the newest
    `ios-beta-appstore-X.Y.Z` by version. When `ios-stable` doesn't contain it, merge it in
    `~/.hex-fork/ios-src` against the App Store tag `ios-stable` last merged (see "Merge conflicts").
-3. Decide: the Mac app is up to date only when the new bundle's identity and commit and both install
-   receipts match the candidate (the merge, or `origin/stable`). The iPhone still compares the
-   candidate commit with its installed commit. The receipts are `state/mac-installed`,
-   `state/mac-identity`, and `state/ios-installed` under `~/.hex-fork/`.
+3. Decide: the Mac app is up to date only when the signed bundle and `state/mac-identity` identify
+   `io.veraze.hex.mac`, and both the bundle's commit and `state/mac-installed` match the candidate
+   (the merge, or `origin/stable`). The iPhone still checks its candidate against `state/ios-installed`.
+   These receipts are under `~/.hex-fork/`.
 4. Build the Mac app from `stable` and the iPhone app from `ios-stable`. Each merge is pushed only after
    its own app builds.
 5. Push the merges: `stable`'s to `origin/stable` (if the branch refuses direct pushes, through a pull
@@ -645,10 +645,11 @@ the schedule. Do not add `--allow-identity-change` to nightly. An update with th
 requirement leaves login registration and privacy permissions alone and relaunches the app only
 if it was running.
 
-If an install fails, the installer tries to restore the old files and app state. It retains the
-run's private backup and phase record. If it can't safely restore, `state/mac-installing` points
-to the backup and staging directory and blocks the next run. Preserve both install paths and the
-backup while inspecting the record. macOS may ask for login approval again after a restore.
+If an install fails, the installer tries to restore the old files and app state. The run's private
+backup directory retains its phase log even after a successful restore. If the installer can't
+safely restore, `state/mac-installing` points to the backup and staging directory and blocks the
+next run. Preserve both install paths and the backup while inspecting the record. macOS may ask
+for login approval again after a restore.
 
 ## iPhone app
 

@@ -5,7 +5,6 @@ repo=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd "$repo"
 unset CARGO_TARGET_DIR
 export PATH="/opt/homebrew/bin:$PATH"
-export RUSTUP_TOOLCHAIN=${RUSTUP_TOOLCHAIN:-1.99.0}
 mac_id=io.veraze.hex.mac
 mac_name='Hex Fork'
 mac_team_id=67A6AV33K9
@@ -56,6 +55,14 @@ exit 99
 EOF
   chmod +x "$fixture/bin/$tool"
 done
+export QA_REAL_CARGO
+QA_REAL_CARGO=$(command -v cargo)
+cat >"$fixture/bin/cargo" <<'EOF'
+#!/bin/sh
+unset HEX_FORK_MAC_BUNDLE_ID SCRAWL_HELPER_PLIST
+exec "$QA_REAL_CARGO" "$@"
+EOF
+chmod +x "$fixture/bin/cargo"
 export PATH="$fixture/bin:$PATH"
 export HEX_APPLICATION_SUPPORT_DIR="$fixture/support" XDG_CONFIG_HOME="$fixture/config"
 export RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}
@@ -66,6 +73,10 @@ rustc --version
 xcrun --sdk macosx --show-sdk-version
 mac_build_bundle "$version" -
 mac_verify "$app" "$version" ad-hoc
+strings -a "$repo/target/release/hex" | awk -v id="$mac_id" '
+  index($0, id) { found = 1 }
+  END { if (!found) exit 1; print "Compiled fork ID: " id }
+'
 plutil -lint "$app/Contents/Info.plist"
 for key in CFBundleIdentifier CFBundleName CFBundleDisplayName CFBundleExecutable \
   CFBundleShortVersionString CFBundleVersion CFBundleURLTypes.0.CFBundleURLName \
