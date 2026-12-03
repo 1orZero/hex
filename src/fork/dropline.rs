@@ -1,4 +1,6 @@
-//! Dropline's private API as a custom transcription provider (macOS).
+//! Dropline's private API as a custom transcription provider (macOS), and the
+//! cloud dictation's routing point: with Qwen3-ASR-Flash selected instead,
+//! [`job`] and [`wait`] hand the clip to [`crate::fork::qwen3`].
 //!
 //! When the provider is selected, a finished dictation's clip is shortened at
 //! its long pauses, encoded as Ogg Opus, and sent to Dropline; the text it
@@ -8,9 +10,9 @@
 //! clip only after Dropline fails, so a failure answers with the local text of
 //! the same clip and records why.
 
-mod audio;
-mod client;
-mod keychain;
+pub(crate) mod audio;
+pub(crate) mod client;
+pub(crate) mod keychain;
 pub(crate) mod meeting;
 mod store;
 mod text;
@@ -28,6 +30,7 @@ pub(crate) use text::traditional;
 
 /// The provider's name, as the picker and General show it.
 pub const NAME: &str = "Dropline 私人 API";
+const KEYCHAIN_SERVICE: &str = "anomaly.hex.fork.dropline-private";
 
 /// Dropline takes 180 s; stop where Derek Voice does.
 const MAX_AUDIO_MS: usize = 178_000;
@@ -45,6 +48,53 @@ const KEPT_ANSWERS: usize = 16;
 pub struct Provider {
     pub endpoint: String,
     pub selected: bool,
+}
+
+/// Which cloud service a dictation's clip goes to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cloud {
+    Dropline,
+    Qwen3,
+}
+
+impl Cloud {
+    /// The name the picker, General, and History show.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Dropline => NAME,
+            Self::Qwen3 => crate::fork::qwen3::NAME,
+        }
+    }
+
+    /// The name in History's fallback note, as in "（Dropline 失敗後改用）".
+    fn short(self) -> &'static str {
+        match self {
+            Self::Dropline => "Dropline",
+            Self::Qwen3 => crate::fork::qwen3::NAME,
+        }
+    }
+
+    fn log_name(self) -> &'static str {
+        match self {
+            Self::Dropline => "dropline-private",
+            Self::Qwen3 => "dashscope-qwen3",
+        }
+    }
+}
+
+/// The cloud service dictation uses, if any.
+pub fn cloud() -> Option<Cloud> {
+    if selected() {
+        Some(Cloud::Dropline)
+    } else if crate::fork::qwen3::selected() {
+        Some(Cloud::Qwen3)
+    } else {
+        None
+    }
+}
+
+pub fn cloud_selected() -> bool {
+    cloud().is_some()
 }
 
 /// Why the newest dictation fell back to the local model.
@@ -118,8 +168,12 @@ pub fn last_fallback() -> Option<Fallback> {
     state().fallback.clone()
 }
 
-/// Uses Dropline for dictation, or stops using it.
+/// Uses Dropline for dictation, or stops using it. Using it stops
+/// Qwen3-ASR-Flash: one dictation goes to one cloud service.
 pub fn select(selected: bool) -> Result<(), String> {
+    if selected {
+        crate::fork::qwen3::deselect();
+    }
     let mut state = state();
     let Some(provider) = state.provider.as_mut() else {
         return Err("沒有設定 Dropline 私人 API".into());
@@ -136,13 +190,14 @@ pub fn select(selected: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// A local model was chosen: dictation stops using Dropline.
+/// A local model was chosen: dictation stops using either cloud service.
 pub fn deselect() {
     if selected()
         && let Err(error) = select(false)
     {
         tracing::warn!(%error, "could not stop using Dropline");
     }
+    crate::fork::qwen3::deselect();
 }
 
 /// Saves the provider once one token fetch with `bearer` works; nothing is
@@ -159,16 +214,16 @@ pub fn save(endpoint: &str, bearer: &str) -> Result<(), String> {
     }
     let token = client::fetch_token(&client::Http, endpoint, bearer).map_err(|f| f.to_string())?;
     let account = keychain_account();
-    let previous = keychain::read(&account).ok().flatten();
-    keychain::write(&account, bearer)?;
+    let previous = keychain::read(KEYCHAIN_SERVICE, &account).ok().flatten();
+    keychain::write(KEYCHAIN_SERVICE, &account, bearer)?;
     let provider = Provider {
         endpoint: endpoint.to_owned(),
         selected: state().provider.as_ref().is_some_and(|p| p.selected),
     };
     if let Err(error) = store::save(&provider) {
         let restored = match &previous {
-            Some(previous) => keychain::write(&account, previous),
-            None => keychain::delete(&account),
+            Some(previous) => keychain::write(KEYCHAIN_SERVICE, &account, previous),
+            None => keychain::delete(KEYCHAIN_SERVICE, &account),
         };
         if let Err(restore) = restored {
             tracing::warn!(%restore, "could not restore the Dropline bearer");
@@ -195,7 +250,7 @@ pub fn delete() -> Result<(), String> {
         state.prepared = None;
         state.fallback = None;
     }
-    keychain::delete(&keychain_account())
+    keychain::delete(KEYCHAIN_SERVICE, &keychain_account())
 }
 
 /// A capture started: tells Dropline its session early (best effort), so
@@ -231,25 +286,28 @@ pub struct Job {
     session: String,
     vocabulary: Vec<String>,
     submitted: Instant,
+    cloud: Cloud,
 }
 
-/// The clip (16 kHz mono) for Dropline while it is selected, with the
-/// session its capture prepared. `submitted` is the dictation's submission
+/// The clip (16 kHz mono) for the selected cloud service, with the session
+/// Dropline's capture prepared. `submitted` is the dictation's submission
 /// instant, which later names it to [`history_model`].
 pub fn job(samples: &[f32], submitted: Instant) -> Option<Job> {
-    if !selected() {
-        return None;
-    }
-    let prepared = state()
-        .prepared
-        .take()
-        .filter(|(_, at)| at.elapsed() < SESSION_AGE)
-        .map(|(session, _)| session);
+    let cloud = cloud()?;
+    let prepared = match cloud {
+        Cloud::Dropline => state()
+            .prepared
+            .take()
+            .filter(|(_, at)| at.elapsed() < SESSION_AGE)
+            .map(|(session, _)| session),
+        Cloud::Qwen3 => None,
+    };
     Some(Job {
         samples: samples.to_vec(),
         session: prepared.unwrap_or_else(new_session),
         vocabulary: crate::dictation::vocabulary::terms(),
         submitted,
+        cloud,
     })
 }
 
@@ -291,17 +349,19 @@ pub fn local(
     })))
 }
 
-/// Dropline's text for `job`, else the local model's for the same clip.
-/// When Dropline answers, a local transcript already running is still waited
+/// The cloud service's text for `job`, else the local model's for the same
+/// clip. When the service answers, a local transcript already running is still waited
 /// for off this thread, so its deadlines keep a wedged engine from holding
 /// later jobs; a deferred one never starts.
 pub fn wait(job: Option<Job>, local: Local) -> Result<Transcribed, String> {
-    answer(job, local, transcribe, |fallback| {
-        state().fallback = fallback
+    let cloud = job.as_ref().map(|job| job.cloud);
+    answer(job, local, transcribe, move |fallback| match cloud {
+        Some(Cloud::Qwen3) => crate::fork::qwen3::set_fallback(fallback),
+        _ => state().fallback = fallback,
     })
 }
 
-/// [`wait`] with Dropline's request and General's fallback status passed in.
+/// [`wait`] with the cloud request and General's fallback status passed in.
 fn answer(
     job: Option<Job>,
     local: Local,
@@ -316,14 +376,14 @@ fn answer(
         Ok(text) => {
             let finish_ms = started.elapsed().as_millis() as u64;
             tracing::info!(
-                provider = "dropline-private",
+                provider = job.cloud.log_name(),
                 finish_ms,
                 audio_ms = job.samples.len() / 16,
                 chars = text.chars().count(),
-                "transcribed dictation with Dropline"
+                "transcribed dictation in the cloud"
             );
             status(None);
-            remember(job.submitted, NAME.to_owned());
+            remember(job.submitted, job.cloud.name().to_owned());
             if let Local::Running(pending) = local {
                 let watched = std::thread::Builder::new()
                     .name("hex-dropline-local".into())
@@ -342,7 +402,7 @@ fn answer(
         }
         Err(failure) => {
             let reason = failure.to_string();
-            tracing::warn!(provider = "dropline-private", %reason, "Dropline failed; using the local model");
+            tracing::warn!(provider = job.cloud.log_name(), %reason, "cloud transcription failed; using the local model");
             status(Some(Fallback {
                 reason,
                 at: SystemTime::now(),
@@ -353,7 +413,10 @@ fn answer(
             if transcribed.is_ok()
                 && let Some(model) = crate::history::dictation_model()
             {
-                remember(job.submitted, format!("{model}（Dropline 失敗後改用）"));
+                remember(
+                    job.submitted,
+                    format!("{model}（{} 失敗後改用）", job.cloud.short()),
+                );
             }
             transcribed
         }
@@ -382,6 +445,10 @@ pub fn history_model(submitted: Instant) -> Option<String> {
 }
 
 fn transcribe(job: &Job) -> Result<String, client::Failure> {
+    if job.cloud == Cloud::Qwen3 {
+        return crate::fork::qwen3::transcribe(&job.samples, &job.vocabulary)
+            .map_err(|failure| client::Failure::Qwen3(failure.to_string()));
+    }
     let (endpoint, bearer) = credentials()?;
     let kept = audio::shorten_pauses(&job.samples);
     if kept.len() > MAX_AUDIO_MS * 16 {
@@ -415,7 +482,7 @@ fn credentials() -> Result<(String, String), client::Failure> {
     if let Some(bearer) = bearer {
         return Ok((endpoint, bearer));
     }
-    let bearer = keychain::read(&keychain_account())
+    let bearer = keychain::read(KEYCHAIN_SERVICE, &keychain_account())
         .map_err(client::Failure::Keychain)?
         .ok_or(client::Failure::NotConfigured)?;
     let mut state = state();
@@ -455,7 +522,7 @@ fn context(vocabulary: &[String]) -> client::Context {
 
 /// Keychain items belong to one data folder, so Hex Test never reads or
 /// replaces the installed Hex's bearer.
-fn keychain_account() -> String {
+pub(crate) fn keychain_account() -> String {
     crate::app_paths::support_dir()
         .map(|path| path.display().to_string())
         .unwrap_or_else(|_| "hex".into())
@@ -527,6 +594,14 @@ mod tests {
             session: new_session(),
             vocabulary: Vec::new(),
             submitted: Instant::now(),
+            cloud: Cloud::Dropline,
+        }
+    }
+
+    fn qwen3_job() -> Job {
+        Job {
+            cloud: Cloud::Qwen3,
+            ..qa_job()
         }
     }
 
@@ -641,6 +716,94 @@ mod tests {
             history_model(submitted),
             Some(format!("{model}（Dropline 失敗後改用）"))
         );
+    }
+
+    #[test]
+    fn a_qwen3_answer_never_runs_the_local_model() {
+        let engine = engine();
+        let runs = Arc::new(AtomicUsize::new(0));
+        let job = qwen3_job();
+        let submitted = job.submitted;
+        let job = Some(job);
+        let local = local(
+            &job,
+            &engine,
+            None,
+            vec![0.0; 1_600],
+            counted(&runs, Duration::ZERO),
+        )
+        .unwrap();
+        let mut fallback = None;
+        let transcribed = answer(
+            job,
+            local,
+            |_| Ok("qa-Qwen3".into()),
+            |status| fallback = Some(status),
+        )
+        .unwrap();
+        assert_eq!(transcribed.text, "qa-Qwen3");
+        assert!(matches!(fallback, Some(None)));
+        assert_eq!(
+            history_model(submitted).as_deref(),
+            Some(crate::fork::qwen3::NAME)
+        );
+        engine
+            .foreground(vec![], Box::new(|_, _| Ok(String::new())))
+            .unwrap()
+            .wait()
+            .unwrap();
+        assert_eq!(runs.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_qwen3_failure_runs_the_local_model_once() {
+        let engine = engine();
+        let runs = Arc::new(AtomicUsize::new(0));
+        let job = qwen3_job();
+        let submitted = job.submitted;
+        let job = Some(job);
+        let local = local(
+            &job,
+            &engine,
+            None,
+            vec![0.0; 1_600],
+            counted(&runs, Duration::ZERO),
+        )
+        .unwrap();
+        assert_eq!(runs.load(Ordering::SeqCst), 0);
+        let mut fallback = None;
+        let transcribed = answer(
+            job,
+            local,
+            |_| Err(client::Failure::Qwen3("逾時".into())),
+            |status| fallback = status,
+        )
+        .unwrap();
+        assert_eq!(transcribed.text, "qa-本機");
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            fallback.map(|fallback| fallback.reason).as_deref(),
+            Some("逾時")
+        );
+        let model = crate::history::dictation_model().unwrap();
+        assert_eq!(
+            history_model(submitted),
+            Some(format!("{model}（Qwen3-ASR-Flash 失敗後改用）"))
+        );
+    }
+
+    #[test]
+    fn the_selected_cloud_takes_the_clip() {
+        let clip = [0.0_f32; 1_600];
+        assert!(job(&clip, Instant::now()).is_none());
+        crate::fork::qwen3::select_for_test(true);
+        assert_eq!(job(&clip, Instant::now()).unwrap().cloud, Cloud::Qwen3);
+        select_for_test(true);
+        // Not `job`: with Dropline it would take the session a capture
+        // prepared, which a meeting test sharing this process may be reading.
+        assert_eq!(cloud(), Some(Cloud::Dropline));
+        select_for_test(false);
+        crate::fork::qwen3::select_for_test(false);
     }
 
     #[test]

@@ -1,12 +1,13 @@
-//! With Dropline selected, macOS hotkey dictation opens no local stream,
-//! shows no live text, and sends no live transcription requests.
-//! Dropline transcribes the full recording after capture ends.
+//! With a cloud service (Dropline or Qwen3-ASR-Flash) selected, macOS hotkey
+//! dictation opens no local stream, shows no live text, and sends no live
+//! transcription requests. The service transcribes the full recording after
+//! capture ends.
 
 use super::DictationCapture;
 
 impl DictationCapture {
     pub(super) fn fork_dropline_live(&mut self) -> bool {
-        crate::fork::dropline::selected()
+        crate::fork::dropline::cloud_selected()
     }
 }
 
@@ -54,7 +55,16 @@ mod tests {
 
     #[test]
     fn while_dropline_is_selected_the_capture_opens_no_local_stream() {
-        crate::fork::dropline::select_for_test(true);
+        opens_no_local_stream_while_selected(crate::fork::dropline::select_for_test);
+    }
+
+    #[test]
+    fn while_qwen3_is_selected_the_capture_opens_no_local_stream() {
+        opens_no_local_stream_while_selected(crate::fork::qwen3::select_for_test);
+    }
+
+    fn opens_no_local_stream_while_selected(select_for_test: fn(bool)) {
+        select_for_test(true);
         let (engine, commands) = TranscriptionEngine::for_test();
         let (mut capture, mut through) = recording(1);
         for _ in 0..5 {
@@ -71,13 +81,13 @@ mod tests {
             0,
             "no local model ran while it recorded"
         );
-        crate::fork::dropline::select_for_test(false);
+        select_for_test(false);
         let (mut capture, mut through) = recording(1);
         capture.begin_stream(&engine);
         more(&mut capture, &mut through, 1);
         assert!(
             capture.is_streaming(),
-            "without Dropline the capture streams as before"
+            "without a cloud service the capture streams as before"
         );
         assert!(engine_work(&commands) > 0);
     }

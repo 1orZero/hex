@@ -1,9 +1,8 @@
-//! The bearer in the login Keychain, as one generic password: service
-//! `anomaly.hex.fork.dropline-private`, account the data folder's path.
+//! A secret in the login Keychain, as one generic password: the service is
+//! the caller's, the account is the data folder's path.
 
 use std::ffi::{CString, c_void};
 
-const SERVICE: &str = "anomaly.hex.fork.dropline-private";
 const NOT_FOUND: i32 = -25300;
 const UTF8: u32 = 0x0800_0100;
 
@@ -91,11 +90,12 @@ fn dictionary(pairs: &[(CfRef, CfRef)]) -> Owned {
 /// Runs `work` with the item's identifying attributes (class, service,
 /// account) and `extra` ones.
 fn with_query<R>(
+    service: &str,
     account: &str,
     extra: &[(CfRef, CfRef)],
     work: impl FnOnce(CfRef) -> R,
 ) -> Result<R, String> {
-    let service = string(SERVICE)?;
+    let service = string(service)?;
     let account = string(account)?;
     // SAFETY: the Security constants are immutable framework statics.
     let mut pairs = unsafe {
@@ -110,7 +110,7 @@ fn with_query<R>(
     Ok(work(query.0))
 }
 
-pub(super) fn read(account: &str) -> Result<Option<String>, String> {
+pub(crate) fn read(service: &str, account: &str) -> Result<Option<String>, String> {
     // SAFETY: immutable framework statics.
     let extra = unsafe {
         [
@@ -120,7 +120,7 @@ pub(super) fn read(account: &str) -> Result<Option<String>, String> {
     };
     let mut result: CfRef = std::ptr::null();
     // SAFETY: `query` is a live dictionary; `result` receives a retained CFData.
-    let status = with_query(account, &extra, |query| unsafe {
+    let status = with_query(service, account, &extra, |query| unsafe {
         SecItemCopyMatching(query, &raw mut result)
     })?;
     let data = Owned(result);
@@ -143,7 +143,7 @@ pub(super) fn read(account: &str) -> Result<Option<String>, String> {
 
 /// Replaces the item's secret in place, or adds the item when it is missing,
 /// so a failure never leaves the account without its old bearer.
-pub(super) fn write(account: &str, secret: &str) -> Result<(), String> {
+pub(crate) fn write(service: &str, account: &str, secret: &str) -> Result<(), String> {
     // SAFETY: `secret` is valid for its length during the call.
     let data =
         Owned(unsafe { CFDataCreate(std::ptr::null(), secret.as_ptr(), secret.len() as isize) });
@@ -154,12 +154,12 @@ pub(super) fn write(account: &str, secret: &str) -> Result<(), String> {
     let value = [(unsafe { kSecValueData }, data.0)];
     let changes = dictionary(&value);
     // SAFETY: `query` and `changes` are live dictionaries.
-    let status = with_query(account, &[], |query| unsafe {
+    let status = with_query(service, account, &[], |query| unsafe {
         SecItemUpdate(query, changes.0)
     })?;
     let status = match status {
         // SAFETY: `query` is a live dictionary; no result is asked for.
-        NOT_FOUND => with_query(account, &value, |query| unsafe {
+        NOT_FOUND => with_query(service, account, &value, |query| unsafe {
             SecItemAdd(query, std::ptr::null_mut())
         })?,
         status => status,
@@ -170,9 +170,11 @@ pub(super) fn write(account: &str, secret: &str) -> Result<(), String> {
     }
 }
 
-pub(super) fn delete(account: &str) -> Result<(), String> {
+pub(crate) fn delete(service: &str, account: &str) -> Result<(), String> {
     // SAFETY: `query` is a live dictionary.
-    let status = with_query(account, &[], |query| unsafe { SecItemDelete(query) })?;
+    let status = with_query(service, account, &[], |query| unsafe {
+        SecItemDelete(query)
+    })?;
     match status {
         0 | NOT_FOUND => Ok(()),
         status => Err(format!("無法從鑰匙圈刪除（{status}）")),

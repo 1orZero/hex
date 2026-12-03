@@ -7,5 +7,6 @@ pub mod jev;
 pub mod jev_key;
 pub mod mac_identity;
 pub mod meeting_seam;
+pub mod qwen3;
 pub mod screen_text;
 pub mod traditional;

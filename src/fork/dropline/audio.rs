@@ -4,7 +4,7 @@
 
 mod opus;
 
-pub(super) use opus::ogg_opus;
+pub(crate) use opus::ogg_opus;
 
 /// 16 kHz samples in one 20 ms block, the Opus packet the levels describe.
 pub(super) const BLOCK: usize = 320;
@@ -31,7 +31,7 @@ const KEPT_PAUSE_MS: usize = 250;
 const MIN_SPEECH_SHARE: f64 = 0.1;
 
 /// `samples` without the blocks Dropline doesn't need.
-pub(super) fn shorten_pauses(samples: &[f32]) -> Vec<f32> {
+pub(crate) fn shorten_pauses(samples: &[f32]) -> Vec<f32> {
     let levels: Vec<u8> = samples.chunks(BLOCK).map(level).collect();
     let keep = kept_blocks(&levels);
     samples

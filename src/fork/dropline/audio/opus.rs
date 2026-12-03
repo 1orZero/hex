@@ -137,7 +137,7 @@ unsafe extern "C" fn supply(
 }
 
 /// `samples` (16 kHz mono) as a complete Ogg Opus file.
-pub(in crate::fork::dropline) fn ogg_opus(samples: &[f32]) -> Result<Vec<u8>, String> {
+pub(crate) fn ogg_opus(samples: &[f32]) -> Result<Vec<u8>, String> {
     if samples.is_empty() {
         return Err("沒有錄音".into());
     }
