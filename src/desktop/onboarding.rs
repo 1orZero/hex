@@ -712,6 +712,12 @@ pub fn classify_tccutil_reset(code: Option<i32>, stderr: &str) -> TccResetOutcom
 /// Fallback bundle identifier when `NSBundle.mainBundle.bundleIdentifier` is
 /// unavailable (such as a loose binary).
 pub fn default_mac_bundle_id(test_build: Option<&str>) -> &'static str {
+    #[cfg(target_os = "macos")]
+    return crate::fork::mac_identity::default_bundle_id(
+        test_build == Some("1"),
+        crate::fork::mac_identity::BUNDLE_ID,
+    );
+    #[cfg(not(target_os = "macos"))]
     if test_build == Some("1") {
         "anomaly.hex.test"
     } else {
@@ -2542,8 +2548,12 @@ mod tests {
                 "com.kitlangton.Hex.debug"
             ]
         );
-        assert_eq!(default_mac_bundle_id(None), "anomaly.hex");
-        assert_eq!(default_mac_bundle_id(Some("0")), "anomaly.hex");
+        #[cfg(target_os = "macos")]
+        let fallback = crate::fork::mac_identity::BUNDLE_ID.unwrap_or("anomaly.hex");
+        #[cfg(not(target_os = "macos"))]
+        let fallback = "anomaly.hex";
+        assert_eq!(default_mac_bundle_id(None), fallback);
+        assert_eq!(default_mac_bundle_id(Some("0")), fallback);
         assert_eq!(default_mac_bundle_id(Some("1")), "anomaly.hex.test");
 
         assert_eq!(
@@ -2573,6 +2583,16 @@ mod tests {
             ["ScreenCapture", "AudioCapture"]
         );
         assert!(legacy_tcc_services(PermissionKind::Microphone).is_empty());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn tcc_fallback_prefers_test_then_fork_then_official() {
+        use crate::fork::mac_identity::default_bundle_id;
+        let fork = Some("io.veraze.hex.mac");
+        assert_eq!(default_bundle_id(false, None), "anomaly.hex");
+        assert_eq!(default_bundle_id(false, fork), "io.veraze.hex.mac");
+        assert_eq!(default_bundle_id(true, fork), "anomaly.hex.test");
     }
 
     #[test]

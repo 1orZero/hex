@@ -51,9 +51,11 @@ private func blocking<Value>(_ operation: @escaping @Sendable () async throws ->
 /// Hex itself, any other Hex build, and this process never count as the
 /// window being dictated into.
 private func excludedProcesses() -> Set<pid_t> {
+    let ownID = Bundle.main.bundleIdentifier
     let hex = NSWorkspace.shared.runningApplications.filter { application in
         guard let id = application.bundleIdentifier else { return false }
         return id == "anomaly.hex" || id.hasPrefix("anomaly.hex.")
+            || ownID.map { id == $0 || id == "\($0).scrawl-helper" } == true
     }
     return Set(hex.map(\.processIdentifier)).union([ProcessInfo.processInfo.processIdentifier])
 }

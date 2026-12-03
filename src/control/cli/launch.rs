@@ -29,6 +29,7 @@ pub(super) fn start(output: Output) -> u8 {
     let arguments = open_arguments(
         installed_bundle().as_deref(),
         crate::app_paths::is_macos_test_build(),
+        crate::fork::mac_identity::BUNDLE_ID,
         std::env::vars_os(),
     );
     match std::process::Command::new("/usr/bin/open")
@@ -213,6 +214,7 @@ fn forwards_to_hex(status: std::process::ExitStatus, legacy_handoff: bool) -> bo
 fn open_arguments(
     bundle: Option<&std::path::Path>,
     test_build: bool,
+    fork_id: Option<&str>,
     vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
 ) -> Vec<std::ffi::OsString> {
     let mut arguments = crate::desktop::onboarding::open_env_arguments(vars);
@@ -220,12 +222,7 @@ fn open_arguments(
         Some(bundle) => arguments.push(bundle.into()),
         None => arguments.extend([
             "-b".into(),
-            if test_build {
-                "anomaly.hex.test"
-            } else {
-                "anomaly.hex"
-            }
-            .into(),
+            crate::fork::mac_identity::default_bundle_id(test_build, fork_id).into(),
         ]),
     }
     arguments
@@ -270,16 +267,34 @@ mod tests {
         ];
         let bundle = std::path::Path::new("/Applications/Hex.app");
         assert_eq!(
-            strings(open_arguments(Some(bundle), false, vars())),
+            strings(open_arguments(Some(bundle), false, None, vars())),
             [&env[..], &["/Applications/Hex.app"]].concat()
         );
         assert_eq!(
-            strings(open_arguments(None, false, vars())),
+            strings(open_arguments(None, false, None, vars())),
             [&env[..], &["-b", "anomaly.hex"]].concat()
         );
         assert_eq!(
-            strings(open_arguments(None, true, [])),
+            strings(open_arguments(None, true, None, [])),
             ["-b", "anomaly.hex.test"]
+        );
+    }
+
+    #[test]
+    fn loose_fork_cli_starts_the_fork_unless_it_is_a_test_build() {
+        let fork = Some("io.veraze.hex.mac");
+        assert_eq!(
+            open_arguments(None, false, fork, []),
+            ["-b", "io.veraze.hex.mac"]
+        );
+        assert_eq!(
+            open_arguments(None, true, fork, []),
+            ["-b", "anomaly.hex.test"]
+        );
+        let bundle = std::path::Path::new("/Applications/Hex Fork.app");
+        assert_eq!(
+            open_arguments(Some(bundle), false, fork, []),
+            [bundle.as_os_str()]
         );
     }
 }
