@@ -59,7 +59,7 @@ if [ "${HEX_LOCAL_BUILD:-}" = 1 ]; then
 elif [ -z "${HEX_COMMIT:-}" ] && [ "${HEX_TEST_BUILD:-}" = 1 ]; then
   HEX_COMMIT=$(git -C "$root" rev-parse --short=7 HEAD 2>/dev/null || true)
 fi
-for name in HEX_LOCAL_BUILD HEX_TEST_BUILD HEX_COMMIT HEX_BUILD_CHANNEL; do
+for name in HEX_LOCAL_BUILD HEX_TEST_BUILD HEX_COMMIT HEX_BUILD_CHANNEL HEX_FORK_MAC_BUNDLE_ID SCRAWL_HELPER_PLIST; do
   value=${!name:-}
   if [ -n "$value" ]; then
     case "$value" in
@@ -69,7 +69,7 @@ for name in HEX_LOCAL_BUILD HEX_TEST_BUILD HEX_COMMIT HEX_BUILD_CHANNEL; do
   fi
 done
 # The helper's embedded Info.plist names Hex, not Scrawl.
-SCRAWL_HELPER_PLIST="$root/packaging/macos/scrawl-helper-Info.plist" \
+SCRAWL_HELPER_PLIST="${SCRAWL_HELPER_PLIST:-$root/packaging/macos/scrawl-helper-Info.plist}" \
   cargo build --locked --release ${env_args[@]+"${env_args[@]}"} --manifest-path "$root/Cargo.toml" >&2
 rm -rf "$bundle"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources" "$bundle/Contents/Library"

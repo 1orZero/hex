@@ -38,6 +38,9 @@ upstream_repo=${HEX_FORK_UPSTREAM_REPO:-anomalyco/hex}
 origin_url=https://github.com/$fork_repo.git
 upstream_url=https://github.com/$upstream_repo.git
 team=${HEX_FORK_TEAM_ID:-67A6AV33K9}
+mac_id=io.veraze.hex.mac
+mac_name='Hex Fork'
+mac_team_id=67A6AV33K9
 iphone=${HEX_FORK_IPHONE:-Derek888}
 ios_prefix=${HEX_FORK_IOS_BUNDLE_PREFIX:-io.veraze.hex.mobile}
 ios_app_name=${HEX_FORK_IOS_APP_NAME:-Hex Fork}
@@ -54,6 +57,7 @@ idle_wait=${HEX_FORK_IDLE_WAIT:-600}
 continue_merge=0
 continue_ios=0
 allow_identity_change=0
+install_mac_current=0
 no_push=0
 force=0
 
@@ -79,11 +83,13 @@ ios_vocabulary_status=not-run
 usage() {
   cat <<'EOF'
 Usage: fork/daily.sh [--continue] [--continue-ios] [--allow-identity-change] [--no-push] [--force]
+       fork/daily.sh --install-mac-current [--allow-identity-change]
 
   --continue               finish a merge whose conflicts were resolved and committed in the clone
   --continue-ios           finish an ios-stable merge whose conflicts were resolved and added in ios-src
-  --allow-identity-change  replace a Hex.app signed by another identity; macOS permissions reset,
-                           so run it only while Derek can grant them again
+  --install-mac-current    install the checked-out origin/stable on the Mac only; no merge, push or iOS work
+  --allow-identity-change  allow replacing a known fork installation with a new identity;
+                           use only with Derek present to grant new macOS permissions
   --no-push                merge and build only; push and install nothing
   --force                  build and install even when the installed commits match
 EOF
@@ -109,13 +115,40 @@ write_state() {
 }
 
 check_tools() {
-  local tool missing=
-  for tool in git gh jq rustup cargo xcodegen xcodebuild xcrun codesign security openssl ditto plutil curl; do
+  local tool missing= list=(git jq rustup cargo xcodebuild xcrun codesign security openssl ditto plutil python3)
+  [ "$install_mac_current" = 1 ] || list+=(gh xcodegen curl)
+  for tool in "${list[@]}"; do
     command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
   done
   [ -z "$missing" ] && return 0
   log "ERROR missing tools:$missing"
   return 1
+}
+
+install_current_mac() {
+  local dirty rc=0
+  if [ "$(git_repo rev-parse --show-toplevel 2>/dev/null)" != "$repo" ] ||
+     git_repo rev-parse -q --verify MERGE_HEAD >/dev/null ||
+     ! dirty=$(git_repo status --porcelain) || [ -n "$dirty" ] ||
+     ! git_repo fetch --quiet --no-tags origin refs/heads/stable:refs/remotes/origin/stable ||
+     ! candidate=$(git_repo rev-parse HEAD) ||
+     [ "$candidate" != "$(git_repo rev-parse refs/remotes/origin/stable)" ] ||
+     ! release_tag=$(release_of "$candidate"); then
+    log "ERROR --install-mac-current needs a clean, release-tagged HEAD at origin/stable"
+    return "$EXIT_SETUP"
+  fi
+  sync_status=current
+  mac_detect_install || { mac_status=install-failed; return "$EXIT_MAC_INSTALL"; }
+  if [ "$mac_source" = "$mac_old_app" ] && [ "$allow_identity_change" != 1 ]; then
+    log "Switching the old Mac app needs --allow-identity-change and Derek present"
+    mac_status=needs-derek
+    return "$EXIT_MAC_IDENTITY"
+  fi
+  step "Mac build"
+  mac_build || return "$EXIT_MAC_BUILD"
+  step "Mac install"
+  mac_install || rc=$?
+  return "$rc"
 }
 
 acquire_lock() {
@@ -168,6 +201,7 @@ main() {
       --continue) continue_merge=1 ;;
       --continue-ios) continue_ios=1 ;;
       --allow-identity-change) allow_identity_change=1 ;;
+      --install-mac-current) install_mac_current=1 ;;
       --no-push) no_push=1 ;;
       --force) force=1 ;;
       -h | --help) usage; return 0 ;;
@@ -175,6 +209,10 @@ main() {
     esac
     shift
   done
+  if [ "$install_mac_current" = 1 ] && [ "$continue_merge$continue_ios$no_push$force" != 0000 ]; then
+    usage >&2
+    return "$EXIT_SETUP"
+  fi
   export PATH="$PATH:/opt/homebrew/bin:$HOME/.cargo/bin"
   # build-app.sh copies the binary from <repo>/target, so the clone keeps its own.
   unset CARGO_TARGET_DIR
@@ -188,6 +226,12 @@ main() {
   step "Hex fork daily run $run_id"
   if ! check_tools || ! acquire_lock; then
     finish "$EXIT_SETUP"
+    return
+  fi
+
+  if [ "$install_mac_current" = 1 ]; then
+    install_current_mac
+    finish "$?"
     return
   fi
 
@@ -213,7 +257,12 @@ main() {
   [ "$sync_status" = merged ] && merged=1
   [ "$ios_sync_status" = merged ] && ios_merged=1
   if [ "$stable_rc" -eq 0 ]; then
-    if [ "$merged" = 1 ] || [ "$force" = 1 ] || [ "$candidate" != "$(read_state mac)" ]; then
+    if ! mac_detect_install; then
+      mac_status=install-failed
+      finish "$EXIT_MAC_INSTALL"
+      return
+    fi
+    if [ "$merged" = 1 ] || [ "$force" = 1 ] || mac_needs_install; then
       mac_needed=1
     else
       mac_status=up-to-date
@@ -273,6 +322,10 @@ main() {
   fi
 
   local vocabulary_rc=0
+  if [ "$mac_rc" = "$EXIT_MAC_IDENTITY" ] || [ "$mac_rc" = "$EXIT_MAC_INSTALL" ]; then
+    finish "$(first_failure "$stable_rc" "$ios_sync_rc" "$mac_rc" "$ios_rc")"
+    return
+  fi
   step "iPhone vocabulary"
   ios_vocabulary
   case $? in

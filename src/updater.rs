@@ -500,7 +500,12 @@ pub struct Updater {
 impl Updater {
     pub fn start() -> Self {
         let method = platform::method();
-        let disabled = if option_env!("HEX_TEST_BUILD") == Some("1") || updates_off_by_env() {
+        #[cfg(target_os = "macos")]
+        let fork = crate::fork::mac_identity::BUNDLE_ID.is_some();
+        #[cfg(not(target_os = "macos"))]
+        let fork = false;
+        let disabled = if option_env!("HEX_TEST_BUILD") == Some("1") || fork || updates_off_by_env()
+        {
             Some(DesktopUpdateStatus::Unavailable)
         } else if crate::app_paths::is_local_build() {
             Some(DesktopUpdateStatus::SourceBuild)

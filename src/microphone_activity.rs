@@ -241,6 +241,10 @@ pub(crate) struct OutputProcess {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn is_hex_bundle(bundle_id: &str) -> bool {
     let bundle_id = bundle_id.to_ascii_lowercase();
+    #[cfg(target_os = "macos")]
+    if crate::fork::mac_identity::matches(&bundle_id, crate::fork::mac_identity::BUNDLE_ID) {
+        return true;
+    }
     bundle_id == "anomaly.hex"
         || bundle_id == "anomaly.hex.test"
         || crate::desktop::onboarding::LEGACY_MAC_BUNDLE_IDS
@@ -1370,6 +1374,20 @@ mod tests {
         ] {
             assert!(!is_hex_bundle(bundle_id), "{bundle_id}");
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn meetings_exclude_only_the_fork_app_and_its_scrawl_helper() {
+        use crate::fork::mac_identity::{BUNDLE_ID, matches};
+        let fork = Some("io.veraze.hex.mac");
+        for id in ["io.veraze.hex.mac", "io.veraze.hex.mac.scrawl-helper"] {
+            assert!(matches(id, fork));
+            assert!(!matches(id, None));
+            assert_eq!(is_hex_bundle(&id.to_ascii_uppercase()), BUNDLE_ID == fork);
+        }
+        assert!(!matches("io.veraze.hex.mac.other", fork));
+        assert!(!is_hex_bundle("io.veraze.hex.mac.other"));
     }
 
     #[test]

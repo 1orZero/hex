@@ -791,10 +791,11 @@ fn driver_candidate_paths() -> Vec<(DriverLocation, PathBuf)> {
             home.join("Library/Caches/hex-mic/HexMicrophone.driver"),
         ));
     }
-    paths.push((
-        DriverLocation::Bundle,
-        PathBuf::from("/Applications/Hex.app/Contents/Library/HexMicrophone.driver"),
-    ));
+    #[cfg(target_os = "macos")]
+    let fallback = crate::fork::mac_identity::driver_fallback();
+    #[cfg(not(target_os = "macos"))]
+    let fallback = "/Applications/Hex.app/Contents/Library/HexMicrophone.driver";
+    paths.push((DriverLocation::Bundle, PathBuf::from(fallback)));
     paths
 }
 

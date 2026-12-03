@@ -15,7 +15,7 @@ the Dropline private API provider (see "Dropline private API"), the iPhone vocab
 "Vocabulary"), screen text (see "Screen text"), Traditional Chinese in Annotate and meetings (see
 "Traditional Chinese in Annotate and meetings"), meetings through Dropline (see "Meetings through
 Dropline"), the Output pane's switches (see "Output switches"), continued dictations in History (see
-"Continued dictations in History"), and the Jev key (see "Jev key"). Every hook in a file all three OSes build runs only on macOS (behind
+"Continued dictations in History"), the Jev key (see "Jev key"), and the Mac bundle identity (see "Mac app"). Every hook in a file all three OSes build runs only on macOS (behind
 `#[cfg(target_os = "macos")]`, or after `build.rs`'s macOS check), so Linux and Windows build upstream's
 code unchanged. The `clean_summary` cut in `src/meeting/notes.rs` and the
 `keep_across` hook in `src/meeting/transcript.rs` are upstream fixes carried before a release has
@@ -75,6 +75,12 @@ them, not features.
 | `src/rune_hud.wgsl` | after the rim's `composite`: `jev_border(&result, point, distance, aa, island_shape);` (1 line) | Draws the Jev border (`src/fork/jev_hud.wgsl`). With `ears.w` 0 (every other OS, and the goldens) nothing is drawn. |
 | `src/rune_ui.rs` | `poll`: `#[cfg(target_os = "macos")] let changed = changed \| fork_output::poll(ui, tx);` right before `changed \| settings::advance_capture(…)` (2 lines) | Follows the Jev key's recorder. |
 | `scripts/file-size-exceptions.txt`, `scripts/folder-shape-exceptions.txt` | `src/dictation.rs 1503` and `src/meeting.rs 1501` added, `src/meeting/transcript.rs` raised from upstream's ceiling to 1943; `src/rune_ui 62` added (4 lines) | Upstream's code-shape check (`scripts/code-shape.py`, and the `code_shape_tests::repo_satisfies_code_shape` test) fails files over 1,500 non-test lines and folders over 60 files. The hooks above push these three files past their limits, and `src/rune_ui/fork_dropline.rs` and `src/rune_ui/fork_output.rs` push `src/rune_ui` past 60. On a conflict, take upstream's files and set these entries to the counts `python3 scripts/code-shape.py --check` reports. |
+| `scripts/build-app.sh` | Cargo `env_args` and `SCRAWL_HELPER_PLIST` assignment | Forwards the fork build ID and accepts a helper plist override. Without them, upstream packaging is unchanged. |
+| `src/control/cli/launch.rs` | `open_arguments` | A loose fork CLI opens the installed app by its fork ID. A bundled CLI still opens its own bundle, and a test CLI still falls back to the test ID. |
+| `src/desktop/onboarding.rs` | `default_mac_bundle_id` | Uses the fork ID only as the Mac permission repair fallback when the running bundle has no ID. The legacy ID list stays unchanged. |
+| `src/microphone_activity.rs` | `is_hex_bundle` | Excludes the fork app and its Scrawl helper from meeting audio sources. |
+| `src/audio/hex_microphone.rs` | `driver_candidate_paths` | Looks for the fork's bundled driver at the new install path instead of falling back to the official app's copy. |
+| `src/updater.rs` | `Updater::start` | A fork build reports updates unavailable even when launched directly, without LaunchServices environment variables. |
 
 The window hooks draw nothing in scenes and tests (`Ui::live` is false), so the goldens are unchanged.
 
@@ -90,6 +96,8 @@ anomalyco/hex#1734, so the fork no longer carries it in `crates/capture/build.rs
 - `FORK.md`: this file.
 - `fork/daily.sh`: the daily sync, build, and install pipeline. Its steps live in `fork/lib/sync.sh`,
   `fork/lib/mac.sh`, and `fork/lib/ios.sh`.
+- `src/fork/mac_identity.rs`: the runtime hooks driven by the Mac fork build ID.
+- `fork/test_mac_install.sh` and `fork/test_mac_bundle.sh`: isolated installation and Mac bundle checks.
 - `src/fork.rs`, `src/fork/dropline.rs`, `src/fork/dropline/`, and `src/rune_ui/fork_dropline.rs`: the
   Dropline private API provider in the Mac app.
 - `ios/HEXShared/Fork/`, `ios/HEXMobile/Fork/`, and `ios/HEXMobileTests/ForkDropline*Tests.swift`: the same
@@ -312,7 +320,7 @@ vocabulary through the running Hex as Settings does (64 characters per term, 500
 3. Add **Run Shell Script**: shell `zsh`, **Pass Input** as arguments, script:
 
    ```sh
-   /Applications/Hex.app/Contents/MacOS/hex vocabulary add "$1" 2>&1 || true
+   "/Applications/Hex Fork.app/Contents/MacOS/hex" vocabulary add "$1" 2>&1 || true
    ```
 
 4. Add **Show Notification** with the **Shell Script Result**. It shows `Added “X”`,
@@ -334,8 +342,8 @@ the iPhone"):
 ```text
 fork/vocabulary.py init --import-log LOG          once: record which terms were imported
 fork/vocabulary.py dictations                     the dictations since the last apply, printed
-fork/vocabulary.py plan [--add FILE] [--exclude-app APP]   tonight's changes, printed
-fork/vocabulary.py apply [--add FILE] [--exclude-app APP]  back up, change, verify, record
+fork/vocabulary.py plan [--add FILE] [--exclude-app APP ...]   tonight's changes, printed
+fork/vocabulary.py apply [--add FILE] [--exclude-app APP ...]  back up, change, verify, record
 ```
 
 The automation's agent reads the dictations, picks up to 5 names, products, technical terms, or
@@ -366,7 +374,12 @@ their added and last-seen dates, and the end of the last analyzed window), `pinn
 `imported.json`, and `last-plan.json`; no dictation text is stored.
 
 `HEX_FORK_HOME`, `HEX_FORK_HEX` (the `hex` binary), and `HEX_APPLICATION_SUPPORT_DIR` override the defaults,
-which is how the script is tried against Hex Test.
+which is how the script is tried against Hex Test. The default CLI is
+`/Applications/Hex Fork.app/Contents/MacOS/hex`. Nightly runs use
+`--exclude-app Hex --exclude-app "Hex Fork"` with `plan` and `apply` to leave practice dictations from
+either app out of the counts. The filter is a case-insensitive exact match on History's application
+name. No app is excluded unless named. Reports list the full filter in `usage.excluded_apps`;
+`usage.excluded_app` is the sole name when exactly one is supplied, and `null` otherwise.
 
 ## Screen text
 
@@ -500,10 +513,10 @@ A Capy automation runs `~/.hex-fork/repo/fork/daily.sh` every day at 22:00 Asia/
 2. iOS sync: fetch `origin/ios-stable` and upstream's `ios-beta-appstore-*` tags, then take the newest
    `ios-beta-appstore-X.Y.Z` by version. When `ios-stable` doesn't contain it, merge it in
    `~/.hex-fork/ios-src` against the App Store tag `ios-stable` last merged (see "Merge conflicts").
-3. Decide: the Mac app is built only when its candidate (the merge, or `origin/stable`) differs from the
-   commit it last installed, and the iPhone app only when its candidate (the merge, or
-   `origin/ios-stable`) does; the installed commits are in `~/.hex-fork/state/mac-installed` and
-   `ios-installed`.
+3. Decide: the Mac app is up to date only when the signed bundle and `state/mac-identity` identify
+   `io.veraze.hex.mac`, and both the bundle's commit and `state/mac-installed` match the candidate
+   (the merge, or `origin/stable`). The iPhone still checks its candidate against `state/ios-installed`.
+   These receipts are under `~/.hex-fork/`.
 4. Build the Mac app from `stable` and the iPhone app from `ios-stable`. Each merge is pushed only after
    its own app builds.
 5. Push the merges: `stable`'s to `origin/stable` (if the branch refuses direct pushes, through a pull
@@ -515,7 +528,9 @@ A Capy automation runs `~/.hex-fork/repo/fork/daily.sh` every day at 22:00 Asia/
 
 The two branches don't wait for each other: a conflict or a failed build on one side stops only that
 side, and the run's exit code is the first failure in this order: `stable`'s sync, `ios-stable`'s sync,
-the Mac, the iPhone, the vocabulary copy. `state/last-run.json` has each side's status (`sync` and
+the Mac, the iPhone, the vocabulary copy. An unrecognized Mac installation stops the run rather than
+letting nightly continue with an unknown app, and a Mac identity or install error skips the vocabulary
+copy. `state/last-run.json` has each side's status (`sync` and
 `mac` for `stable`, `ios_sync` and `ios` for `ios-stable`) and `ios_vocabulary`.
 
 Each run writes `~/.hex-fork/logs/<run>.log` (`latest.log` points to the newest) with `-mac-build`,
@@ -524,10 +539,12 @@ Each run writes `~/.hex-fork/logs/<run>.log` (`latest.log` points to the newest)
 
 ```text
 fork/daily.sh [--continue] [--continue-ios] [--allow-identity-change] [--no-push] [--force]
+fork/daily.sh --install-mac-current --allow-identity-change
 
 --continue               finish a merge whose conflicts were resolved and committed in the clone
 --continue-ios           finish an ios-stable merge whose conflicts were resolved and added in ios-src
---allow-identity-change  replace a Hex.app signed by another identity (macOS permissions reset)
+--install-mac-current    install the clean origin/stable checkout on the Mac only; no merge, push or iOS work
+--allow-identity-change  replace a known fork app with a new identity, only with Derek present
 --no-push                merge and build only; push and install nothing
 --force                  build and install even when the installed commits match, and copy the vocabulary
 ```
@@ -545,8 +562,9 @@ fork/daily.sh [--continue] [--continue-ios] [--allow-identity-change] [--no-push
 | 25 | Pushing the `ios-stable` merge failed |
 | 30, 31 | The Mac or iPhone build failed |
 | 40 | Hex stayed busy (recording, transcribing, or a meeting); the Mac install waits for the next run |
-| 41 | The installed Hex is signed by another identity; rerun with `--allow-identity-change` while Derek can grant permissions |
-| 42, 43 | The Mac or iPhone install failed |
+| 41 | The old `Hex.app` still needs to be replaced or the new fork has a different signing requirement. Use the manual command only after Derek confirms the source and is present to grant permissions. |
+| 42 | The Mac install failed or stopped at an unrecognized app, conflicting paths, or an unfinished install. Preserve the files and backups; do not delete them to retry. |
+| 43 | The iPhone install failed |
 | 44 | Reading the Mac's vocabulary or copying it to the iPhone failed |
 
 ### Merge conflicts
@@ -569,23 +587,69 @@ still in progress and tries again.
 
 ## Mac app
 
-- Built by upstream's `scripts/build-app.sh` with `HEX_RELEASE_UNSIGNED=1` (Hex, `anomaly.hex`),
-  `HEX_BUILD_CHANNEL=stable`, and `HEX_VERSION` set to the release tag, so it behaves as a stable release
-  and dev-only Labs stay hidden. The bundle ID and the data folder (`~/Library/Application Support/hex`)
-  are the official app's.
-- Updates are off through `HEX_DISABLE_UPDATES=1` in `Info.plist`'s `LSEnvironment`, the runtime switch
-  upstream's updater reads (`updates_off_by_env` in `src/updater.rs`). `HEX_LOCAL_BUILD=1` also turns updates off,
-  but it makes the app a dev build. `HexForkCommit` in `Info.plist` records the fork commit.
-- Signed with the Apple Development identity of team 67A6AV33K9, because `scripts/macos-signing.sh` accepts
-  only a Developer ID identity, which the team doesn't have. The app needs no provisioning profile, and
-  its designated requirement stays the same across rebuilds, so macOS permissions survive them.
-- The install waits while Hex records, transcribes, or runs a meeting (up to `HEX_FORK_IDLE_WAIT` seconds,
-  default 600), quits it with `hex quit`, replaces `/Applications/Hex.app`, and reopens it if it was running.
-  Replacing a Hex signed by another identity needs `--allow-identity-change`: the old app moves to
-  `~/.hex-fork/backup/Hex.app` and `tccutil` resets its permissions, so Hex asks for them again.
-- The clone builds in its own `target/`, because `build-app.sh` copies from `<repo>/target/release` and would
-  ship a stale binary with a shared `CARGO_TARGET_DIR`. Rust comes from `~/.hex-fork/rustup` (stable, updated
-  each run), which leaves the Mac's own toolchains alone.
+The fork installs as `/Applications/Hex Fork.app` with bundle and signing ID `io.veraze.hex.mac`.
+Use `"/Applications/Hex Fork.app/Contents/MacOS/hex"` for CLI commands. The executable is still
+`hex`, the link scheme is still `hex://`, and existing `.hexannotation` documents keep their type.
+Settings, History, models, and control discovery still use `~/Library/Application Support/hex`;
+transforms still use `~/.config/hex`, and managed preferences still use the `anomaly.hex` domain.
+
+`fork/lib/mac.sh` passes a rewritten copy of the helper plist and `HEX_FORK_MAC_BUNDLE_ID` to
+upstream's `scripts/build-app.sh` with `HEX_RELEASE_UNSIGNED=1`, `HEX_BUILD_CHANNEL=stable`, and the
+release tag's `HEX_VERSION`. It renames and rewrites only the built bundle. The main app and
+`scrawl-helper` are signed under the fork's IDs with an Apple Development certificate from team
+`67A6AV33K9`. The installer rejects ad-hoc signatures. The microphone driver keeps its original
+ID and still requires Anomaly's signature to pass the system driver installation check. The
+separate HEX Service and the official release artifacts are unchanged.
+
+`HexForkCommit` identifies the built revision. Both the compiled identity and the bundle's
+`LSEnvironment.HEX_DISABLE_UPDATES=1` turn updates off; `hex status --json` reports
+`"update": "unavailable"`. The clone builds in its own `target/` with stable Rust from
+`~/.hex-fork/rustup`. The screen text bridge in `src/fork/screen_text.swift` excludes its running
+bundle's ID and its Scrawl helper in addition to its previous exclusions.
+
+### First replacement
+
+Before merging the identity change, pause nightly and wait for any run to finish. Once merged,
+confirm the dedicated clone has no pending merge or changes, and bring it to the approved
+`origin/stable` commit. Run this command only with Derek present and after he approves the change:
+
+```sh
+~/.hex-fork/repo/fork/daily.sh --install-mac-current --allow-identity-change
+```
+
+The command checks the clean checkout against `origin/stable`, uses the latest release tag it
+contains, and builds and installs only the Mac app. It doesn't merge, push, or run any iPhone
+steps. It cannot be combined with `--continue`, `--continue-ios`, `--no-push`, or `--force`.
+
+The installer validates a staged copy before touching the old app. It checks the control service's
+PID against the actual executable and waits for meetings, dictation, and pending jobs to finish
+(`HEX_FORK_IDLE_WAIT`, 600 seconds by default). A disabled listener cannot confirm an empty
+dictation queue, so the installer does not quit the app in that state. It records the old Login Items status, disables
+the old registration if needed, then requests a normal quit. It moves the old bundle to
+`~/.hex-fork/backup/mac-<run>/Hex.app.backup` on the same filesystem, then renames the staged app
+into place. The new app handles its own login registration. If it needs approval, approve it in
+**System Settings → General → Login Items**. If the old app was closed, the new one quits after
+verification. Install receipts are written only after verification succeeds.
+
+The installer never resets privacy permissions. Grant Hex Fork microphone, accessibility, input
+monitoring, and screen recording access where needed. The old permissions stay in place for a
+rollback. Dropline keeps its existing Keychain entry; if macOS won't authorize the new app to read
+it, re-enter the bearer in Dropline settings. If the entry also refuses updates, inspect its
+permissions in Keychain Access; the installer does not delete or modify it. Review and reapprove
+any changed external transforms in Output.
+
+### Nightly updates and recovery
+
+Once the cutover and active external CLI paths are verified, update the nightly prompt and resume
+the schedule. Do not add `--allow-identity-change` to nightly. An update with the same designated
+requirement leaves login registration and privacy permissions alone and relaunches the app only
+if it was running.
+
+If an install fails, the installer tries to restore the old files and app state. The run's private
+backup directory retains its phase log even after a successful restore. If the installer can't
+safely restore, `state/mac-installing` points to the backup and staging directory and blocks the
+next run. Preserve both install paths and the backup while inspecting the record. macOS may ask
+for login approval again after a restore.
 
 ## iPhone app
 
@@ -624,4 +688,4 @@ needs no rebuild or reinstall, which would close the keyboard and Hex on the iPh
 vocabulary upkeep (`fork/vocabulary.py apply`) should run before `daily.sh`, so the iPhone gets the
 same night's order.
 
-Environment overrides: `HEX_FORK_HOME`, `HEX_FORK_BRANCH`, `HEX_FORK_IOS_BRANCH`, `HEX_FORK_REPO`, `HEX_FORK_UPSTREAM_REPO`, `HEX_FORK_TEAM_ID`, `HEX_FORK_IPHONE`, `HEX_FORK_IOS_BUNDLE_PREFIX`, `HEX_FORK_IOS_APP_NAME`, `HEX_FORK_IDLE_WAIT`, `HEX_FORK_HEX` (the `hex` command the vocabulary is read with).
+Environment overrides: `HEX_FORK_HOME`, `HEX_FORK_BRANCH`, `HEX_FORK_IOS_BRANCH`, `HEX_FORK_REPO`, `HEX_FORK_UPSTREAM_REPO`, `HEX_FORK_TEAM_ID` (iPhone signing), `HEX_FORK_IPHONE`, `HEX_FORK_IOS_BUNDLE_PREFIX`, `HEX_FORK_IOS_APP_NAME`, `HEX_FORK_IDLE_WAIT`, `HEX_FORK_HEX` (the `hex` command the vocabulary is read with).
