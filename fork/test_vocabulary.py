@@ -21,7 +21,7 @@ def setting(key, value):
 
 
 class VocabularySettingsTest(unittest.TestCase):
-    def run_script(self, command, boost, model="parakeet_v3", vocabulary="bias"):
+    def run_script(self, command, boost, model="parakeet_v3", vocabulary="bias", history=(), exclude_apps=()):
         """Runs a vocabulary.py command; boost is vocabulary_boost's value, or an (exit code, body) failure."""
         directory = tempfile.TemporaryDirectory(prefix="qa-vocabulary-")
         self.addCleanup(directory.cleanup)
@@ -29,11 +29,11 @@ class VocabularySettingsTest(unittest.TestCase):
             "vocabulary list": [0, {"entries": [{"term": "qa-Rune", "sounds_like": []}, {"term": "qa-Hex", "sounds_like": []}]}],
             "status": [0, {"model": {"id": model, "name": model}}],
             "model list": [0, {"models": [{"id": model, "name": model, "vocabulary": vocabulary}]}],
-            "history --since 30d --limit 10000": [0, {"entries": []}],
+            "history --since 30d --limit 10000": [0, {"entries": history}],
             "settings get vocabulary_boost": list(boost) if isinstance(boost, tuple) else [0, setting("vocabulary_boost", boost)],
         }
         calls_path = os.path.join(directory.name, "calls")
-        fake = os.path.join(directory.name, "hex")
+        fake = os.path.join(directory.name, "qa-fake hex")
         with open(fake, "w", encoding="utf-8") as file:
             file.write(textwrap.dedent(f"""\
                 #!{sys.executable}
@@ -51,7 +51,8 @@ class VocabularySettingsTest(unittest.TestCase):
         support = os.path.join(directory.name, "support")
         os.makedirs(support)
         env = {**os.environ, "HEX_FORK_HEX": fake, "HEX_FORK_HOME": os.path.join(directory.name, "fork"), "HEX_APPLICATION_SUPPORT_DIR": support}
-        proc = subprocess.run([sys.executable, SCRIPT, command], capture_output=True, text=True, env=env)
+        exclusions = [arg for name in exclude_apps for arg in ("--exclude-app", name)]
+        proc = subprocess.run([sys.executable, SCRIPT, command, *exclusions], capture_output=True, text=True, env=env)
         with open(calls_path, encoding="utf-8") as calls:
             return proc, calls.read().splitlines()
 
@@ -90,6 +91,31 @@ class VocabularySettingsTest(unittest.TestCase):
         proc, _ = self.run_script("plan", "off", model="qa-qwen3_asr", vocabulary="prompt")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(json.loads(proc.stdout)["front_rule"], {"unit": "characters", "limit": 1000})
+
+    def test_plan_and_apply_exclude_only_the_named_foreground_apps(self):
+        history = [
+            {"final_text": "qa-Rune", "timestamp_ms": 1800000000000, **fields}
+            for fields in (
+                {"application": "Hex"},
+                {"application": "hEX fOrK"},
+                {"application": "qa-Editor"},
+                {},
+                {"application": "Hex Fork Test"},
+            )
+        ]
+        for command in ("plan", "apply"):
+            for names, count in ((("Hex", "Hex Fork"), 3), (("Hex",), 4), ((), 5)):
+                with self.subTest(command=command, names=names):
+                    proc, _ = self.run_script(command, "normal", history=history, exclude_apps=names)
+                    self.assertEqual(proc.returncode, 0, proc.stderr)
+                    plan = json.loads(proc.stdout)
+                    self.assertEqual(plan["usage"], {
+                        "since_days": 30,
+                        "dictations": count,
+                        "excluded_apps": list(names),
+                        "excluded_app": names[0] if len(names) == 1 else None,
+                    })
+                    self.assertEqual(next(row["uses"] for row in plan["front_planned"] if row["term"] == "qa-Rune"), count)
 
 
 if __name__ == "__main__":

@@ -48,7 +48,7 @@ PINNED = os.path.join(STATE, "pinned.json")
 IMPORTED = os.path.join(STATE, "imported.json")
 LAST_PLAN = os.path.join(STATE, "last-plan.json")
 BACKUPS = os.path.join(HOME, "backup", "vocab")
-HEX = os.environ.get("HEX_FORK_HEX", "/Applications/Hex.app/Contents/MacOS/hex")
+HEX = os.environ.get("HEX_FORK_HEX", "/Applications/Hex Fork.app/Contents/MacOS/hex")
 SETTINGS = os.path.join(
     os.path.expanduser(os.environ.get("HEX_APPLICATION_SUPPORT_DIR", "~/Library/Application Support/hex")),
     "settings.json",
@@ -156,7 +156,7 @@ def entries_now():
     ]
 
 
-def build(additions_path, exclude_app):
+def build(additions_path, exclude_apps):
     """Tonight's changes, computed from the running Hex and History; changes nothing."""
     vocabulary = entries_now()
     selected = run_hex("status")["model"]
@@ -168,8 +168,8 @@ def build(additions_path, exclude_app):
     boost = vocabulary_boost()
     biasing = (boost or DEFAULT_BOOST) != "off"
     history = run_hex("history", "--since", f"{USAGE_DAYS}d", "--limit", "10000")["entries"]
-    if exclude_app:
-        history = [entry for entry in history if (entry.get("application") or "").casefold() != exclude_app.casefold()]
+    excluded = {name.casefold() for name in exclude_apps if name}
+    history = [entry for entry in history if (entry.get("application") or "").casefold() not in excluded]
 
     own = {term.casefold(): (term, info) for term, info in load(OWN, {}).get("terms", {}).items()}
     pinned = [term.casefold() for term in load(PINNED, [])]
@@ -282,7 +282,12 @@ def build(additions_path, exclude_app):
         "biasing": biasing,
         "vocabulary_boost": boost,
         "front_rule": rule,
-        "usage": {"since_days": USAGE_DAYS, "dictations": len(history), "excluded_app": exclude_app},
+        "usage": {
+            "since_days": USAGE_DAYS,
+            "dictations": len(history),
+            "excluded_apps": exclude_apps,
+            "excluded_app": exclude_apps[0] if len(exclude_apps) == 1 else None,
+        },
         "count": {"before": len(vocabulary), "after": len(final)},
         "groups": {name: sum(1 for value in groups.values() if value == name) for name in ("new", "derek", "imported", "added")},
         "front_now": [row(term) for term in current],
@@ -409,7 +414,7 @@ def main():
     for name, text in (("plan", "print tonight's changes; write nothing"), ("apply", "back up, change, verify, record")):
         command = commands.add_parser(name, help=text)
         command.add_argument("--add", help='JSON file: {"add": [{"term": "…", "sounds_like": ["…"]}]}')
-        command.add_argument("--exclude-app", help="leave this app's dictations out of the counts (e.g. Hex)")
+        command.add_argument("--exclude-app", action="append", default=[], help="leave this app's dictations out of the counts; repeat for more apps")
     args = parser.parse_args()
     try:
         if args.command == "plan":
