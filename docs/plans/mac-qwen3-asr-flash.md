@@ -19,7 +19,7 @@
 - 在模型選擇器底部的「自訂辨識服務」區段中，於 Dropline 列下方新增一列「Qwen3-ASR-Flash」。新增時填入主機與 API 金鑰；儲存前先以該金鑰呼叫一次免費的 `GET /compatible-mode/v1/models` 驗證，失敗時不儲存任何資料。
 - 選用 Qwen3-ASR-Flash 時，聽寫結束後將整段錄音（縮短長停頓後的 24 kbit/s Ogg Opus）以單次 `POST https://<主機>/compatible-mode/v1/chat/completions`（model `qwen3-asr-flash`）送出。回傳文字轉為正體中文後取代本機文字，後續的修正、模式、轉換與貼上流程維持不變。
 - Dropline、Qwen3-ASR-Flash 與本機模型三者互斥：同一次聽寫只走單一雲端服務。選用其中一個雲端服務時，另一個即取消選用；在選擇器或選單列改選本機模型時，兩個雲端服務皆取消選用。
-- 程式重用 Dropline 的 seam：upstream 掛勾沿用現有的 `fork::dropline::*` 呼叫，由 `src/fork/dropline.rs` 依目前選用的服務分流。upstream 檔案僅有一處更動：`src/rune_ui/general.rs` 中既有的 fork 掛勾從 4 行改為 2 行（第 14 節 D1 推薦選項 A；若選 B，upstream 改動為 0 行）。
+- 程式重用 Dropline 的 seam：upstream 掛勾沿用現有的 `fork::dropline::*` 呼叫，由 `src/fork/dropline.rs` 依目前選用的服務分流。upstream 檔案的更動：`src/fork.rs`（模組註冊）、`src/rune_ui.rs`（`poll` 加 1 行，見第 4.8 節）與 `src/rune_ui/general.rs` 中既有的 fork 掛勾從 4 行改為 2 行（第 14 節 D1 推薦選項 A；若選 B，upstream 改動為 0 行）。
 - 視窗中的 fork 畫面在 scene 與測試裡不會繪製（`Ui::live()` 為 false），因此 golden 不變。
 
 ## 2. 參考來源
@@ -317,7 +317,7 @@ if let Some(row) = super::fork_dropline::general_row(ui, p) {
 rows.extend(super::fork_dropline::general_rows(ui, p));
 ```
 
-回傳多列（`CardRow`）而非包進單一 `col`，是因為 `card` 會在每兩列之間插入分隔線（`controls.rs` 的 `card`），放進 `col` 會少一條分隔線。其餘 upstream 檔案不更動（實作後經擁有者決定，另在 `src/rune_ui.rs` 的 `poll` 加入 1 行 `changed |= fork_dropline::poll(ui);` 掛勾（該檔已在 1,500 行上限，所以不加 cfg，非 macOS 的 `poll` 回傳 false），讓背景儲存結束後重繪表單並清除金鑰副本）。完成後執行 `git diff origin/stable --stat -- ':!src/fork' ':!src/rune_ui/fork_dropline*' ':!FORK.md' ':!docs'`，輸出只能出現 `src/rune_ui/general.rs`（D1 選 B 時應為空）。
+回傳多列（`CardRow`）而非包進單一 `col`，是因為 `card` 會在每兩列之間插入分隔線（`controls.rs` 的 `card`），放進 `col` 會少一條分隔線。其餘 upstream 檔案不更動（實作後經擁有者決定，另在 `src/rune_ui.rs` 的 `poll` 加入 1 行 `changed |= fork_dropline::poll(ui);` 掛勾（該檔已在 1,500 行上限，所以不加 cfg，非 macOS 的 `poll` 回傳 false），讓背景儲存結束後重繪表單並清除金鑰副本）。完成後執行 `git diff origin/stable --stat -- ':!src/fork' ':!src/rune_ui/fork_dropline*' ':!FORK.md' ':!docs'`，輸出只能出現 `src/fork.rs`、`src/rune_ui.rs` 與 `src/rune_ui/general.rs`（D1 選 B 時不含 `general.rs`）。
 
 ## 5. 介面文字
 
@@ -451,7 +451,7 @@ git diff origin/stable --stat
 git diff origin/stable --stat -- ':!src/fork' ':!src/rune_ui/fork_dropline*' ':!FORK.md' ':!docs'
 ```
 
-最後一行只能列出 `src/rune_ui/general.rs`（D1 選 A），或沒有任何輸出（D1 選 B）。
+輸出只能列出 `src/fork.rs`、`src/rune_ui.rs` 與 `src/rune_ui/general.rs`（D1 選 A）；D1 選 B 時不含 `general.rs`。
 
 ### 10.3 Live 測試（金鑰由測試者提供）
 
