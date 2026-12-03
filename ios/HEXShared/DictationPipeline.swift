@@ -371,7 +371,7 @@ nonisolated struct DictationPipeline: Sendable {
             punctuation: spokenPunctuation,
             endsWithPeriod: endsWithPeriod
         )
-        let spelled = VocabularySpelling.apply(vocabulary + DictationCorrections.spellings(corrections), to: styled)
+        let spelled = ForkTranscriptRules.apply(VocabularySpelling.apply(vocabulary + DictationCorrections.spellings(corrections), to: styled), style: style, language: language)
         let cased = lowercase ? spelled.lowercased(with: nil) : spelled
         return style == .verbatim ? cased : FrenchSpacing.apply(cased, language: language)
     }
