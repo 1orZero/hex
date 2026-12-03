@@ -28,14 +28,18 @@ mod other {
     }
 
     pub(in crate::rune_ui) fn model_chosen() {}
+
+    pub(in crate::rune_ui) fn poll(_ui: &mut Ui) -> bool {
+        false
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(super) use other::{model_chosen, model_name, section, status};
+pub(super) use other::{model_chosen, model_name, poll, section, status};
 
 #[cfg(target_os = "macos")]
 pub(super) use macos::{
-    Form, fallback_badge, general_rows, local_is_fallback, model_chosen, model_name, section,
+    Form, fallback_badge, general_rows, local_is_fallback, model_chosen, model_name, poll, section,
     status,
 };
 
@@ -76,6 +80,8 @@ mod macos {
         /// A select or delete that failed.
         error: Option<String>,
         confirm_delete: bool,
+        /// The finished save's failure has been shown once.
+        reported: bool,
         pub(super) qwen3: super::qwen3::Form,
     }
 
@@ -94,6 +100,37 @@ mod macos {
                 .unwrap_or_else(|e| e.into_inner());
             outcome.as_ref()?.as_ref().err().cloned()
         }
+
+        /// Adopts a save that finished off the UI thread; true when the
+        /// form should be drawn again. A saved provider ends the form and
+        /// drops the typed bearer; a failure stays on the form, once.
+        fn finish_save(&mut self) -> bool {
+            let Some(outcome) = &self.saving else {
+                return false;
+            };
+            let finished = outcome.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            match finished {
+                None => false,
+                Some(Ok(())) => {
+                    self.adding = false;
+                    self.endpoint = TextEdit::default();
+                    self.bearer = TextEdit::default();
+                    self.saving = None;
+                    true
+                }
+                Some(Err(_)) => !std::mem::replace(&mut self.reported, true),
+            }
+        }
+    }
+
+    /// Runs before every frame: adopts the saves that finished off the UI
+    /// thread. True when anything shown changed.
+    pub(in crate::rune_ui) fn poll(ui: &mut Ui) -> bool {
+        if !ui.live() {
+            return false;
+        }
+        let form = &mut ui.fork_dropline;
+        form.finish_save() | form.qwen3.finish_save()
     }
 
     /// The local model dictation falls back to.
@@ -398,6 +435,7 @@ mod macos {
             });
         let form = &mut ui.fork_dropline;
         form.error = None;
+        form.reported = false;
         match started {
             Ok(_) => form.saving = Some(outcome),
             Err(error) => form.error = Some(error.to_string()),

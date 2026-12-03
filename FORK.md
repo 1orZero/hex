@@ -36,6 +36,7 @@ them, not features.
 | `src/rune_ui/picker/compare.rs`, `src/rune_ui/picker/list.rs` | `#[cfg(target_os = "macos")] State::InUse if crate::rune_ui::fork_dropline::local_is_fallback(ui) => { … fallback_badge(p) }` before `State::InUse => facts::in_use(p),` (4 lines each) | While Dropline is in use, the local model's card and row read 失敗時改用 instead of In use. |
 | `src/rune_ui/general.rs` | `fork_dropline::model_name(ui, model.name.as_ref())` in the Speech model button; `let description = description.or_else(\|\| super::fork_dropline::status(ui, p));` right before the `rows.push(icon_described_row(… "transcription" …))` that shows the row | General names Dropline while it is in use and shows the last fallback. |
 | `src/rune_ui/general.rs` | `basics`: `#[cfg(target_os = "macos")] rows.extend(super::fork_dropline::general_rows(ui, p));` right after the `rows.push(icon_described_row(… "transcription" …))` (2 lines) | General's switch for each configured cloud service (使用 Dropline 辨識, 使用 Qwen3-ASR-Flash 辨識), under the Speech model row. |
+| `src/rune_ui.rs` | `poll`: `changed |= fork_dropline::poll(ui);` right after `changed |= vocabulary::poll(ui);` (1 line; it does nothing off macOS) | Adopts a finished background save of Dropline or Qwen3-ASR-Flash: the form is drawn again with the result, and a saved service drops the typed key. |
 | `src/capture_host.rs` | `scrawl_engine`: `let transcriber = crate::fork::annotate::traditional(transcriber);` first (macOS, 2 lines) | Annotate's capture engine transcribes through the conversion, whichever of Hex's model or Apple Speech `ChosenTranscriber` picks. |
 | `src/capture_host/replay.rs` | after `let transcriber = ChosenTranscriber;` in the replay's finish: `let transcriber = crate::fork::annotate::Traditional(std::sync::Arc::new(transcriber));` (macOS, 2 lines) | The 15 s replay transcribes with its own `ChosenTranscriber`, outside the engine. |
 | `src/meeting/transcript.rs` | `TrackTranscript::accept`: `let transcript = crate::fork::traditional::transcript(transcript);` first (macOS, 2 lines) | Every meeting chunk before its words are joined with spaces: the in-call draft, the final pass, a track rebuilt from its WAV, and imports. |
@@ -225,7 +226,7 @@ Only `dashscope.aliyuncs.com` and `<workspace>.cn-beijing.maas.aliyuncs.com` hos
   the local model followed by `（Qwen3-ASR-Flash 失敗後改用）`.
 - Storage: `fork/dashscope-qwen3.json` (`{"host": …, "selected": …}`) in the data folder; the key in the
   Keychain (service `anomaly.hex.fork.dashscope`, account = the data folder). Neither is in
-  `settings.json`, so `hex settings` has no key for them. Once saved, the key is never shown again; the form's copy of it is dropped on the next action in the row (use, delete, cancel, add).
+  `settings.json`, so `hex settings` has no key for them. Once saved, the key is never shown again, and the form's copy of it is dropped as soon as the save succeeds (`fork_dropline::poll`).
 - Differences from the iPhone's Qwen3-ASR-Flash (`ForkDashScopeQwen3.swift`): no language menu; the terms
   come from `vocabulary::terms()`; the key's Keychain item is keyed by the data folder and not an app group;
   network failures carry the `net::reason` detail.

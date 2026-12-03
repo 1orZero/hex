@@ -1420,6 +1420,7 @@ fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     changed |= meetings::poll_import(ui);
     changed |= meetings::audio_source::poll(ui, clock);
     changed |= vocabulary::poll(ui);
+    changed |= fork_dropline::poll(ui);
     // Labs › Screenshots' folder chooser, on macOS.
     #[cfg(all(target_os = "macos", hex_capture))]
     {

@@ -317,7 +317,7 @@ if let Some(row) = super::fork_dropline::general_row(ui, p) {
 rows.extend(super::fork_dropline::general_rows(ui, p));
 ```
 
-回傳多列（`CardRow`）而非包進單一 `col`，是因為 `card` 會在每兩列之間插入分隔線（`controls.rs` 的 `card`），放進 `col` 會少一條分隔線。其餘 upstream 檔案不更動。完成後執行 `git diff origin/stable --stat -- ':!src/fork' ':!src/rune_ui/fork_dropline*' ':!FORK.md' ':!docs'`，輸出只能出現 `src/rune_ui/general.rs`（D1 選 B 時應為空）。
+回傳多列（`CardRow`）而非包進單一 `col`，是因為 `card` 會在每兩列之間插入分隔線（`controls.rs` 的 `card`），放進 `col` 會少一條分隔線。其餘 upstream 檔案不更動（實作後經擁有者決定，另在 `src/rune_ui.rs` 的 `poll` 加入 1 行 `changed |= fork_dropline::poll(ui);` 掛勾（該檔已在 1,500 行上限，所以不加 cfg，非 macOS 的 `poll` 回傳 false），讓背景儲存結束後重繪表單並清除金鑰副本）。完成後執行 `git diff origin/stable --stat -- ':!src/fork' ':!src/rune_ui/fork_dropline*' ':!FORK.md' ':!docs'`，輸出只能出現 `src/rune_ui/general.rs`（D1 選 B 時應為空）。
 
 ## 5. 介面文字
 

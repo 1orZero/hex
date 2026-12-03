@@ -23,6 +23,8 @@ pub(super) struct Form {
     /// A select or delete that failed.
     error: Option<String>,
     confirm_delete: bool,
+    /// The finished save's failure has been shown once.
+    reported: bool,
 }
 
 impl Form {
@@ -39,6 +41,24 @@ impl Form {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         outcome.as_ref()?.as_ref().err().cloned()
+    }
+
+    /// Adopts a save that finished off the UI thread; true when the form
+    /// should be drawn again. A saved service ends the form and drops the
+    /// typed key; a failure stays on the form, once.
+    pub(super) fn finish_save(&mut self) -> bool {
+        let Some(outcome) = &self.saving else {
+            return false;
+        };
+        let finished = outcome.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        match finished {
+            None => false,
+            Some(Ok(())) => {
+                *self = Self::default();
+                true
+            }
+            Some(Err(_)) => !std::mem::replace(&mut self.reported, true),
+        }
     }
 
     pub(super) fn clear_error(&mut self) {
@@ -171,6 +191,7 @@ fn save(ui: &mut Ui) {
         });
     let form = &mut ui.fork_dropline.qwen3;
     form.error = None;
+    form.reported = false;
     match started {
         Ok(_) => form.saving = Some(outcome),
         Err(error) => form.error = Some(error.to_string()),
@@ -273,5 +294,45 @@ fn delete(ui: &mut Ui) {
     ui.fork_dropline.qwen3 = Form::default();
     if let Err(error) = deleted {
         ui.fork_dropline.qwen3.error = Some(error);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+
+    fn saving(result: Option<Result<(), String>>) -> Form {
+        Form {
+            adding: true,
+            key: TextEdit::new("sk-qa-key".to_owned()),
+            saving: Some(Arc::new(Mutex::new(result))),
+            ..Form::default()
+        }
+    }
+
+    #[test]
+    fn a_saved_service_ends_the_form_and_drops_the_key() {
+        let mut form = saving(Some(Ok(())));
+        assert!(form.finish_save());
+        assert!(!form.adding && form.saving.is_none() && form.key.text.is_empty());
+        assert!(!form.finish_save());
+    }
+
+    #[test]
+    fn a_failed_save_stays_on_the_form_and_redraws_once() {
+        let mut form = saving(Some(Err("qa-failure".into())));
+        assert!(form.finish_save());
+        assert!(!form.finish_save());
+        assert!(form.adding && form.key.text == "sk-qa-key");
+        assert_eq!(form.save_error().as_deref(), Some("qa-failure"));
+    }
+
+    #[test]
+    fn a_save_still_running_changes_nothing() {
+        let mut form = saving(None);
+        assert!(!form.finish_save());
+        assert!(form.saving());
     }
 }
