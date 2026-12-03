@@ -173,6 +173,21 @@ final class ForkTranscriptRulesTests: XCTestCase {
         )
     }
 
+    func testNotesKeepLineSeparatorsWhileCleaningItems() {
+        let notes = DictationPipeline(style: .notes, language: "zh-TW")
+        for separator in ["\n", "\r\n", "\r", "\u{2028}", "\u{2029}"] {
+            let fillers = ["1. 呃", "2. 呃"].joined(separator: separator)
+            XCTAssertEqual(ForkTranscriptRules.apply(fillers, style: .notes, language: "zh-TW"), "")
+            XCTAssertEqual(notes.format(fillers, language: "zh-TW"), "")
+
+            let mixed = ["1. 呃", "2. 呃，請買牛奶", "3. 呃", "4. 呃，請買麵包", "5. 呃"]
+                .joined(separator: separator)
+            let actual = ForkTranscriptRules.apply(mixed, style: .notes, language: "zh-TW")
+            let expected = ["1. 請買牛奶", "2. 請買麵包"].joined(separator: separator)
+            XCTAssertTrue(actual.utf8.elementsEqual(expected.utf8), "\(separator.debugDescription): \(actual.debugDescription)")
+        }
+    }
+
     private func configurePipeline(translationTarget: String? = nil) throws -> () -> Void {
         let group = KeyboardBridge.appGroup
         let defaults = try XCTUnwrap(UserDefaults(suiteName: group))

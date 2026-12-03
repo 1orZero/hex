@@ -48,7 +48,7 @@ nonisolated enum ForkTranscriptRules {
     )
     private static let startingAh = try! NSRegularExpression(pattern: #"^(?:啊[，,][ \t]*)+"#)
     private static let noteMarker = try! NSRegularExpression(pattern: #"^(?:[-•]|([0-9]+)\.)(?: |(?=\#(cjk)))"#)
-    private static let noteBreak = try! NSRegularExpression(pattern: #"\#(quoted.pattern)|(\n)"#)
+    private static let noteBreak = try! NSRegularExpression(pattern: #"\#(quoted.pattern)|(\r\n|[\r\n\u2028\u2029])"#)
 
     static func apply(_ text: String, style: DictationStyle, language: String?) -> String {
         guard style != .verbatim else { return text }
@@ -71,40 +71,43 @@ nonisolated enum ForkTranscriptRules {
     private static func cleanNoteItems(_ text: String, includeEnglish: Bool) -> String {
         let input = text as NSString
         let breaks = noteBreak.matches(in: text, range: NSRange(location: 0, length: input.length))
-            .compactMap { match in match.range(at: 2).location == NSNotFound ? nil : match.range.location }
+            .compactMap { match in match.range(at: 2).location == NSNotFound ? nil : match.range }
         var start = 0
         var previousNumber: Int?
         var dropped = 0
-        var lines: [String] = []
-        for end in breaks + [input.length] {
-            let line = input.substring(with: NSRange(location: start, length: end - start))
-            defer { start = end + 1 }
+        var result = ""
+        var separator = ""
+        for lineBreak in breaks + [NSRange(location: input.length, length: 0)] {
+            var line = input.substring(with: NSRange(location: start, length: lineBreak.location - start))
+            defer { start = NSMaxRange(lineBreak) }
             let source = line as NSString
-            guard let marker = noteMarker.firstMatch(in: line, range: NSRange(location: 0, length: source.length)) else {
-                previousNumber = nil
-                dropped = 0
-                lines.append(line)
-                continue
-            }
-            let body = removeFillers(source.substring(from: NSMaxRange(marker.range)), includeEnglish: includeEnglish)
-            let numberRange = marker.range(at: 1)
-            let numbered = numberRange.location != NSNotFound
-            let label = numbered ? source.substring(with: numberRange) : String(line.prefix(1))
-            if numbered, let number = Int(label) {
-                if previousNumber != number - 1 { dropped = 0 }
-                previousNumber = number
-                if body.isEmpty {
-                    dropped += 1
+            if let marker = noteMarker.firstMatch(in: line, range: NSRange(location: 0, length: source.length)) {
+                let body = removeFillers(source.substring(from: NSMaxRange(marker.range)), includeEnglish: includeEnglish)
+                let numberRange = marker.range(at: 1)
+                let numbered = numberRange.location != NSNotFound
+                let label = numbered ? source.substring(with: numberRange) : String(line.prefix(1))
+                if numbered, let number = Int(label) {
+                    if previousNumber != number - 1 { dropped = 0 }
+                    previousNumber = number
+                    if body.isEmpty {
+                        dropped += 1
+                        continue
+                    }
+                    line = (dropped == 0 ? label : String(number - dropped)) + ". " + body
                 } else {
-                    lines.append((dropped == 0 ? label : String(number - dropped)) + ". " + body)
+                    previousNumber = nil
+                    dropped = 0
+                    guard !body.isEmpty else { continue }
+                    line = label + (numbered ? ". " : " ") + body
                 }
             } else {
                 previousNumber = nil
                 dropped = 0
-                if !body.isEmpty { lines.append(label + (numbered ? ". " : " ") + body) }
             }
+            result += separator + line
+            separator = input.substring(with: lineBreak)
         }
-        return lines.joined(separator: "\n")
+        return result
     }
 
     static func removeFillers(_ text: String, includeEnglish: Bool = true) -> String {
