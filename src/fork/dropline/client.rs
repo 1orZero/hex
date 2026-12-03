@@ -30,7 +30,7 @@ const CLEAR_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Why Dropline gave no text, as General and the picker show it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Failure {
+pub(crate) enum Failure {
     NotConfigured,
     Keychain(String),
     TooLong,
@@ -46,6 +46,8 @@ pub(super) enum Failure {
     TokenRejected(u16),
     /// The meeting stopped or Hex is quitting.
     Cancelled,
+    /// Why Qwen3-ASR-Flash gave no text, already worded.
+    Qwen3(String),
 }
 
 impl Failure {
@@ -78,6 +80,7 @@ impl fmt::Display for Failure {
             Self::TokenRejected(404) => write!(f, "Token 端點失敗：HTTP 404（Dropline 沒有連線）"),
             Self::TokenRejected(status) => write!(f, "Token 端點失敗：HTTP {status}"),
             Self::Cancelled => write!(f, "已取消"),
+            Self::Qwen3(reason) => write!(f, "{reason}"),
         }
     }
 }
@@ -142,7 +145,7 @@ pub(super) fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
-pub(super) struct Request<'a> {
+pub(crate) struct Request<'a> {
     pub method: &'static str,
     pub url: &'a str,
     pub bearer: &'a str,
@@ -151,7 +154,7 @@ pub(super) struct Request<'a> {
     pub timeout: Duration,
 }
 
-pub(super) struct Response {
+pub(crate) struct Response {
     pub status: u16,
     pub body: Vec<u8>,
     /// `Retry-After` in seconds, when the server sent one.
@@ -159,12 +162,12 @@ pub(super) struct Response {
 }
 
 /// One HTTP exchange; tests answer with their own.
-pub(super) trait Transport {
+pub(crate) trait Transport {
     fn send(&self, request: Request<'_>) -> Result<Response, Failure>;
 }
 
 /// Hex's own HTTPS (`net`): the platform's TLS and the computer's proxy.
-pub(super) struct Http;
+pub(crate) struct Http;
 
 impl Transport for Http {
     fn send(&self, request: Request<'_>) -> Result<Response, Failure> {

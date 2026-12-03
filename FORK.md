@@ -11,7 +11,8 @@ built. The fork's `dev` branch is kept as it was and is no longer used.
 Fork code lives in files upstream does not have; upstream files carry only the hooks below. When a
 fork change has to touch an upstream file, add a row here with the file, the hook (the function or
 line), and the purpose, so whoever resolves a release merge knows what to keep. The hooks belong to
-the Dropline private API provider (see "Dropline private API"), the iPhone vocabulary link (see
+the Dropline private API provider (see "Dropline private API"), Qwen3-ASR-Flash, which shares the
+Dropline hooks (see "Qwen3-ASR-Flash (DashScope)"), the iPhone vocabulary link (see
 "Vocabulary"), screen text (see "Screen text"), Traditional Chinese in Annotate and meetings (see
 "Traditional Chinese in Annotate and meetings"), meetings through Dropline (see "Meetings through
 Dropline"), the Output pane's switches (see "Output switches"), continued dictations in History (see
@@ -34,7 +35,8 @@ them, not features.
 | `src/rune_ui/picker.rs` | `fork_dropline::model_chosen()` at the top of `choose`; `content.children(fork_dropline::section(ui, p))` after the body in `modal` | Choosing a local model in the picker stops using Dropline; the picker's last section adds, uses, and deletes the provider. |
 | `src/rune_ui/picker/compare.rs`, `src/rune_ui/picker/list.rs` | `#[cfg(target_os = "macos")] State::InUse if crate::rune_ui::fork_dropline::local_is_fallback(ui) => { … fallback_badge(p) }` before `State::InUse => facts::in_use(p),` (4 lines each) | While Dropline is in use, the local model's card and row read 失敗時改用 instead of In use. |
 | `src/rune_ui/general.rs` | `fork_dropline::model_name(ui, model.name.as_ref())` in the Speech model button; `let description = description.or_else(\|\| super::fork_dropline::status(ui, p));` right before the `rows.push(icon_described_row(… "transcription" …))` that shows the row | General names Dropline while it is in use and shows the last fallback. |
-| `src/rune_ui/general.rs` | `basics`: `#[cfg(target_os = "macos")] if let Some(row) = super::fork_dropline::general_row(ui, p) { rows.push(row.into()); }` right after the `rows.push(icon_described_row(… "transcription" …))` (4 lines) | General's 使用 Dropline 辨識 switch, under the Speech model row. |
+| `src/rune_ui/general.rs` | `basics`: `#[cfg(target_os = "macos")] rows.extend(super::fork_dropline::general_rows(ui, p));` right after the `rows.push(icon_described_row(… "transcription" …))` (2 lines) | General's switch for each configured cloud service (使用 Dropline 辨識, 使用 Qwen3-ASR-Flash 辨識), under the Speech model row. |
+| `src/rune_ui.rs` | `poll`: `changed |= fork_dropline::poll(ui);` right after `changed |= vocabulary::poll(ui);` (1 line; it does nothing off macOS) | Adopts a finished background save of Dropline or Qwen3-ASR-Flash: the form is drawn again with the result, and a saved service drops the typed key. |
 | `src/capture_host.rs` | `scrawl_engine`: `let transcriber = crate::fork::annotate::traditional(transcriber);` first (macOS, 2 lines) | Annotate's capture engine transcribes through the conversion, whichever of Hex's model or Apple Speech `ChosenTranscriber` picks. |
 | `src/capture_host/replay.rs` | after `let transcriber = ChosenTranscriber;` in the replay's finish: `let transcriber = crate::fork::annotate::Traditional(std::sync::Arc::new(transcriber));` (macOS, 2 lines) | The 15 s replay transcribes with its own `ChosenTranscriber`, outside the engine. |
 | `src/meeting/transcript.rs` | `TrackTranscript::accept`: `let transcript = crate::fork::traditional::transcript(transcript);` first (macOS, 2 lines) | Every meeting chunk before its words are joined with spaces: the in-call draft, the final pass, a track rebuilt from its WAV, and imports. |
@@ -100,6 +102,9 @@ anomalyco/hex#1734, so the fork no longer carries it in `crates/capture/build.rs
 - `fork/test_mac_install.sh` and `fork/test_mac_bundle.sh`: isolated installation and Mac bundle checks.
 - `src/fork.rs`, `src/fork/dropline.rs`, `src/fork/dropline/`, and `src/rune_ui/fork_dropline.rs`: the
   Dropline private API provider in the Mac app.
+- `src/fork/qwen3.rs`, `src/fork/qwen3/`, `src/rune_ui/fork_dropline/qwen3.rs`,
+  `docs/design/mac-qwen3-asr-flash.pen`, `docs/design/mac-qwen3-asr-flash/`, and
+  `docs/plans/mac-qwen3-asr-flash.md`: Qwen3-ASR-Flash in the Mac app, its design, and its plan.
 - `ios/HEXShared/Fork/`, `ios/HEXMobile/Fork/`, and `ios/HEXMobileTests/ForkDropline*Tests.swift`: the same
   provider in the iPhone app.
 - `ios/HEXMobile/Fork/VocabularyLink.swift` and `ios/HEXMobileTests/Fork/VocabularyLinkTests.swift`: the
@@ -175,6 +180,9 @@ heard no speech, so the dictation inserts nothing and does not fall back.
   macOS's encoder.
 - Saving adds the provider; choosing it with 使用 selects it, and choosing a local model in the picker or
   the menu bar stops using it.
+- `job` and `wait` in `src/fork/dropline.rs` are also where Qwen3-ASR-Flash takes the clip: live text and
+  the local fallback follow whether any cloud service is selected (`dropline::cloud_selected()`), not
+  only Dropline.
 
 ### iPhone
 
@@ -189,6 +197,40 @@ This describes this branch's `ios/`, which is no longer built; the installed iPh
   `KeyboardBridge.appGroup`, after first unlock). The daily pipeline's identity rewrite moves that group
   with the app.
 - Saving the provider selects it.
+
+## Qwen3-ASR-Flash (DashScope)
+
+A second cloud dictation service on the Mac, "Qwen3-ASR-Flash", beside Dropline. Its row sits under
+Dropline's in the model picker's custom services section. Adding it asks for a DashScope host and an API
+key; saving first reads `GET /compatible-mode/v1/models` with the key and stores nothing when that fails.
+Only `dashscope.aliyuncs.com` and `<workspace>.cn-beijing.maas.aliyuncs.com` hosts are accepted.
+
+- One service per dictation. Selecting Qwen3-ASR-Flash deselects Dropline and the reverse; choosing a
+  local model in the picker or the menu bar deselects both. General has one switch per configured
+  service (使用 Qwen3-ASR-Flash 辨識 beside 使用 Dropline 辨識). Meetings stay on the local model
+  unless Dropline is selected.
+- Like Dropline, a finished dictation's clip is sent once: long pauses shortened, 24 kbit/s Ogg Opus, one
+  `POST https://<host>/compatible-mode/v1/chat/completions` with `model: qwen3-asr-flash`, `stream: false`,
+  and `asr_options.enable_itn: true` (no `language`: always automatic). The text is converted to
+  Traditional Chinese with the same rules as Dropline's and replaces the local text; corrections, modes,
+  transformations, and paste are unchanged. No live text is shown or sent while it is selected.
+- Vocabulary terms go in a `system` message (`", "`-joined, whole words, at most 3,000 characters).
+  A reply that echoes a qualifying run of at least two terms is no speech: nothing is inserted and the local
+  model does not run.
+- Limits: 298 s of audio after pause shortening and 10 MiB of Data URI (`TooLong`); each wait is 10 s plus
+  1 ms per 30 Ogg bytes, within a 25 s budget per dictation. 502, 503, 504 and network errors are sent once
+  more when 5 s of the budget is left; timeouts, 429, refused keys, and too long recordings are not.
+  A reply that hits the output limit is a bad response.
+- Any failure runs the local model on the same clip and records why (General and the picker show the last
+  one). DashScope's own error messages are never logged, shown, or kept. History names the service, or
+  the local model followed by `（Qwen3-ASR-Flash 失敗後改用）`.
+- Storage: `fork/dashscope-qwen3.json` (`{"host": …, "selected": …}`) in the data folder; the key in the
+  Keychain (service `anomaly.hex.fork.dashscope`, account = the data folder). Neither is in
+  `settings.json`, so `hex settings` has no key for them. Once saved, the key is never shown again, and the form's copy of it is dropped as soon as the save succeeds (`fork_dropline::poll`).
+- Differences from the iPhone's Qwen3-ASR-Flash (`ForkDashScopeQwen3.swift`): no language menu; the terms
+  come from `vocabulary::terms()`; the key's Keychain item is keyed by the data folder and not an app group;
+  network failures carry the `net::reason` detail.
+- The design is `docs/design/mac-qwen3-asr-flash.pen` and the plan `docs/plans/mac-qwen3-asr-flash.md`.
 
 ## Traditional Chinese in Annotate and meetings
 

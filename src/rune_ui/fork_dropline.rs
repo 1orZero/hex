@@ -1,8 +1,12 @@
-//! The fork's Dropline private API in the window (`crate::fork::dropline`,
-//! macOS): a section closing the speech model picker that adds, uses, and
-//! deletes the provider, the picker's local model marked as the fallback,
-//! and General's Speech model row naming it while dictation uses it.
-//! Elsewhere, and in scenes and tests, every hook leaves the window as it is.
+//! The fork's cloud dictation services in the window (`crate::fork::dropline`
+//! and `crate::fork::qwen3`, macOS): a section closing the speech model
+//! picker that adds, uses, and deletes each service, the picker's local model
+//! marked as the fallback, and General's Speech model row naming the service
+//! while dictation uses it. Elsewhere, and in scenes and tests, every hook
+//! leaves the window as it is.
+
+#[cfg(target_os = "macos")]
+mod qwen3;
 
 #[cfg(not(target_os = "macos"))]
 mod other {
@@ -24,14 +28,19 @@ mod other {
     }
 
     pub(in crate::rune_ui) fn model_chosen() {}
+
+    pub(in crate::rune_ui) fn poll(_ui: &mut Ui) -> bool {
+        false
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(super) use other::{model_chosen, model_name, section, status};
+pub(super) use other::{model_chosen, model_name, poll, section, status};
 
 #[cfg(target_os = "macos")]
 pub(super) use macos::{
-    Form, fallback_badge, general_row, local_is_fallback, model_chosen, model_name, section, status,
+    Form, fallback_badge, general_rows, local_is_fallback, model_chosen, model_name, poll, section,
+    status,
 };
 
 #[cfg(target_os = "macos")]
@@ -39,24 +48,26 @@ mod macos {
     use std::sync::{Arc, Mutex};
     use std::time::SystemTime;
 
-    use rune::{El, TextEdit, col, edit_access, row, text};
+    use rune::{El, TextEdit, col, edit_access, el, row, text};
     use rune_kit::{Button, ButtonVariant, TextInput};
 
     use super::super::controls::{
-        ButtonKind, Paint, PushSize, button, icon_toggle_row, status_dot,
+        ButtonKind, CardRow, Paint, PushSize, button, icon_toggle_row, status_dot,
     };
     use super::super::icons::GLOBE;
     use super::super::lists::group_label;
     use super::super::{Ui, picker};
     use crate::fork::dropline::{self, DEFAULT_ENDPOINT, NAME, Provider};
+    use crate::fork::qwen3 as service;
     use crate::transcription::models as transcription_models;
 
     const TITLE: &str = "自訂辨識服務";
-    /// Starts the pane error a failed General switch shows, so the next
-    /// switch that works clears it and no one else's.
+    /// These start the pane errors a failed General switch shows, so the
+    /// next switch that works clears them and no one else's.
     const SWITCH_ERROR: &str = "無法切換 Dropline：";
+    const QWEN3_SWITCH_ERROR: &str = "無法切換 Qwen3-ASR-Flash：";
 
-    type Outcome = Arc<Mutex<Option<Result<(), String>>>>;
+    pub(super) type Outcome = Arc<Mutex<Option<Result<(), String>>>>;
 
     /// The add form and the provider's pending actions.
     #[derive(Default)]
@@ -69,6 +80,9 @@ mod macos {
         /// A select or delete that failed.
         error: Option<String>,
         confirm_delete: bool,
+        /// The finished save's failure has been shown once.
+        reported: bool,
+        pub(super) qwen3: super::qwen3::Form,
     }
 
     impl Form {
@@ -86,38 +100,81 @@ mod macos {
                 .unwrap_or_else(|e| e.into_inner());
             outcome.as_ref()?.as_ref().err().cloned()
         }
+
+        /// Adopts a save that finished off the UI thread; true when the
+        /// form should be drawn again. A saved provider ends the form and
+        /// drops the typed bearer; a failure stays on the form, once.
+        fn finish_save(&mut self) -> bool {
+            let Some(outcome) = &self.saving else {
+                return false;
+            };
+            let finished = outcome.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            match finished {
+                None => false,
+                Some(Ok(())) => {
+                    self.adding = false;
+                    self.endpoint = TextEdit::default();
+                    self.bearer = TextEdit::default();
+                    self.saving = None;
+                    true
+                }
+                Some(Err(_)) => !std::mem::replace(&mut self.reported, true),
+            }
+        }
+    }
+
+    /// Runs before every frame: adopts the saves that finished off the UI
+    /// thread. True when anything shown changed.
+    pub(in crate::rune_ui) fn poll(ui: &mut Ui) -> bool {
+        if !ui.live() {
+            return false;
+        }
+        let form = &mut ui.fork_dropline;
+        form.finish_save() | form.qwen3.finish_save()
     }
 
     /// The local model dictation falls back to.
-    fn local_name(ui: &Ui) -> String {
+    pub(super) fn local_name(ui: &Ui) -> String {
         transcription_models::definition(ui.settings.transcription.model)
             .name
             .to_string()
     }
 
     fn in_use(ui: &Ui) -> bool {
-        ui.live() && dropline::selected()
+        ui.live() && dropline::cloud_selected()
     }
 
-    /// General names Dropline as the speech model while dictation uses it.
+    /// General names the cloud service as the speech model while dictation
+    /// uses it.
     pub(in crate::rune_ui) fn model_name<'a>(ui: &Ui, name: &'a str) -> &'a str {
-        if in_use(ui) { NAME } else { name }
+        if !ui.live() {
+            return name;
+        }
+        match dropline::cloud() {
+            Some(dropline::Cloud::Dropline) => NAME,
+            Some(dropline::Cloud::Qwen3) => service::NAME,
+            None => name,
+        }
     }
 
-    /// General's line under the speech model while Dropline is in use and
-    /// nothing about the local model needs saying: the last fallback and
-    /// why, else which model answers when Dropline fails.
+    /// General's line under the speech model while a cloud service is in use
+    /// and nothing about the local model needs saying: the last fallback and
+    /// why, else which model answers when the service fails.
     pub(in crate::rune_ui) fn status(ui: &Ui, p: Paint) -> Option<(String, rune::Color)> {
-        if !in_use(ui) {
+        if !ui.live() {
             return None;
         }
-        Some(match dropline::last_fallback() {
+        let fallback = match dropline::cloud()? {
+            dropline::Cloud::Dropline => dropline::last_fallback(),
+            dropline::Cloud::Qwen3 => service::last_fallback(),
+        };
+        Some(match fallback {
             Some(fallback) => (fallback_line(ui, &fallback), p.warning()),
             None => (format!("失敗時改用 {}", local_name(ui)), p.muted()),
         })
     }
 
-    fn fallback_line(ui: &Ui, fallback: &dropline::Fallback) -> String {
+    pub(super) fn fallback_line(ui: &Ui, fallback: &dropline::Fallback) -> String {
         let minutes = SystemTime::now()
             .duration_since(fallback.at)
             .map_or(0, |age| age.as_secs() / 60);
@@ -129,42 +186,70 @@ mod macos {
         format!("{when}改用 {}：{}", local_name(ui), fallback.reason)
     }
 
-    /// General's switch under the speech model, shown once the provider is
-    /// set up. It flips the provider's selection, the same one the picker's
-    /// 使用 and a local model's Use change: on, dictation goes to Dropline
-    /// and falls back to the local model; off, the local model alone.
-    pub(in crate::rune_ui) fn general_row(ui: &Ui, p: Paint) -> Option<El> {
+    /// General's switches under the speech model, one for each cloud service
+    /// that is set up. A switch flips its service's selection, the same one
+    /// the picker's 使用 and a local model's Use change: on, dictation goes
+    /// to that service and falls back to the local model; off, the local
+    /// model alone. Turning one on turns the other off.
+    pub(in crate::rune_ui) fn general_rows(ui: &Ui, p: Paint) -> Vec<CardRow> {
         if !ui.live() {
-            return None;
+            return Vec::new();
         }
-        dropline::provider()?;
-        let on = dropline::selected();
-        Some(icon_toggle_row(
-            p,
-            "fork-dropline-switch",
-            &GLOBE,
-            "使用 Dropline 辨識",
-            None,
-            on,
-            move |ui: &mut Ui| {
-                if !ui.live() {
-                    return;
-                }
-                match dropline::select(!on) {
-                    Ok(()) => {
-                        ui.fork_dropline.error = None;
-                        if ui
-                            .error
-                            .as_deref()
-                            .is_some_and(|error| error.starts_with(SWITCH_ERROR))
-                        {
-                            ui.error = None;
-                        }
+        let mut rows = Vec::new();
+        if dropline::provider().is_some() {
+            rows.push(
+                switch_row(
+                    p,
+                    "fork-dropline-switch",
+                    "使用 Dropline 辨識",
+                    dropline::selected(),
+                    dropline::select,
+                    SWITCH_ERROR,
+                )
+                .into(),
+            );
+        }
+        if service::provider().is_some() {
+            rows.push(
+                switch_row(
+                    p,
+                    "fork-qwen3-switch",
+                    "使用 Qwen3-ASR-Flash 辨識",
+                    service::selected(),
+                    service::select,
+                    QWEN3_SWITCH_ERROR,
+                )
+                .into(),
+            );
+        }
+        rows
+    }
+
+    fn switch_row(
+        p: Paint,
+        key: &str,
+        title: &str,
+        on: bool,
+        select: fn(bool) -> Result<(), String>,
+        error_prefix: &'static str,
+    ) -> El {
+        icon_toggle_row(p, key, &GLOBE, title, None, on, move |ui: &mut Ui| {
+            if !ui.live() {
+                return;
+            }
+            match select(!on) {
+                Ok(()) => {
+                    ui.fork_dropline.error = None;
+                    ui.fork_dropline.qwen3.clear_error();
+                    if ui.error.as_deref().is_some_and(|error| {
+                        error.starts_with(SWITCH_ERROR) || error.starts_with(QWEN3_SWITCH_ERROR)
+                    }) {
+                        ui.error = None;
                     }
-                    Err(error) => ui.error = Some(format!("{SWITCH_ERROR}{error}")),
                 }
-            },
-        ))
+                Err(error) => ui.error = Some(format!("{error_prefix}{error}")),
+            }
+        })
     }
 
     /// Whether the picker's model in use only answers when Dropline fails.
@@ -211,14 +296,22 @@ mod macos {
             .px(24.0)
             .pb(16.0)
             .child(group_label(p, "heading", TITLE, false).px(0.0))
-            .child(body);
+            .child(body)
+            .child(
+                el().key("fork-providers-sep")
+                    .h(p.hair)
+                    .w_full()
+                    .fill(p.k.c.border_weak)
+                    .a11y_hidden(),
+            )
+            .child(super::qwen3::body(ui, p));
         if let Some(error) = &form.error {
             section = section.child(line(p, "error", error.clone(), p.danger()));
         }
         Some(section)
     }
 
-    fn line(p: Paint, key: &str, copy: String, color: rune::Color) -> El {
+    pub(super) fn line(p: Paint, key: &str, copy: String, color: rune::Color) -> El {
         text(copy)
             .key(key.to_owned())
             .font(p.k.ty.small)
@@ -226,8 +319,8 @@ mod macos {
             .wrap()
     }
 
-    fn name(p: Paint) -> El {
-        text(NAME)
+    pub(super) fn name(p: Paint, title: &str) -> El {
+        text(title.to_owned())
             .key("name")
             .font(p.k.ty.ui_medium)
             .color(p.text())
@@ -239,7 +332,7 @@ mod macos {
             .py(12.0)
             .gap(16.0)
             .center_y()
-            .child(name(p).grow(1.0))
+            .child(name(p, NAME).grow(1.0))
             .child(button(
                 p,
                 "fork-dropline-new",
@@ -290,7 +383,7 @@ mod macos {
             .key("fork-dropline-form")
             .py(12.0)
             .gap(8.0)
-            .child(name(p))
+            .child(name(p, NAME))
             .child(field("endpoint-row", "Token 端點", endpoint))
             .child(field("bearer-row", "Bearer token", bearer));
         if let Some(error) = form.save_error() {
@@ -342,6 +435,7 @@ mod macos {
             });
         let form = &mut ui.fork_dropline;
         form.error = None;
+        form.reported = false;
         match started {
             Ok(_) => form.saving = Some(outcome),
             Err(error) => form.error = Some(error.to_string()),
@@ -355,7 +449,7 @@ mod macos {
             .grow(1.0)
             .shrink()
             .gap(2.0)
-            .child(name(p))
+            .child(name(p, NAME))
             .child(line(
                 p,
                 "facts",
