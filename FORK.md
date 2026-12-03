@@ -25,6 +25,8 @@ whoever resolves a tag merge knows what to keep.
 | `ios/HEXKeyboard/KeyboardLiveDictation.swift` | `resolve()`: `if let source = ForkDroplineLiveWords.source(sampleRate: sampleRate) { attach(source); return }` as its first line (1 line) | While Dropline is selected, the keyboard's live words are Dropline's drafts (`ForkDroplineLiveTranscriber`) and Apple's speech recognition doesn't start. |
 | `ios/HEXKeyboard/KeyboardParakeet.swift` | `warmUp(memoryWarned:)`: `if ForkDroplineSettings().isSelected { return }` after `recordKeyboardLimit` (1 line) | The keyboard doesn't load its speech model while Dropline is selected. |
 | `ios/HEXKeyboard/KeyboardLocalDictation.swift` | `begin(in:microphone:pressedAt:armed:)`: `ForkDroplineRecognition.prepare()` after `let jobID = UUID().uuidString` | Opens the Dropline session as the keyboard starts recording (best effort). |
+| `ios/HEXKeyboard/KeyboardLocalDictation.swift` | `finishRecording(jobID:)`: one empty-text guard after the interrupted-job branch | Returns to idle so the keyboard can withdraw any live draft it still controls. |
+| `ios/HEXShared/DictationPipeline.swift` | `format(_:language:)`: wraps the final vocabulary spelling in `ForkTranscriptRules.apply` (one line) | Runs the fork rules after styling and before Lowercase. |
 | `ios/HEXMobile/HEXMobileApp.swift` | `.forkVocabularyLinks()` on `ContentView`, before its `.onOpenURL` (1 line) | Adds a second URL handler for vocabulary links, since upstream's handler ignores hosts other than `keyboard`, folds in the Mac's vocabulary, and readies three-language dictation's models each time Hex becomes active. |
 | `ios/HEXMobile/CustomVocabularyEditor.swift` | `.onReceive(… .forkVocabularyChanged)` after upstream's `.onReceive(… .hexWordsListsDidChange)`, which follows the editor's `.onAppear` (3 lines) | Reloads the editor's cached list after a link or the Mac's vocabulary changes it; otherwise the editor's next add or remove writes its stale list back. |
 | `ios/HEXKeyboard/KeyboardViewController.swift` | `viewWillAppear(_:)`: `ForkMacVocabulary.apply()` after `super.viewWillAppear(animated)` (1 line) | Folds in the Mac's vocabulary as the keyboard comes on screen, before the keys and dictation read the list, so the iPhone gets it without opening Hex. |
@@ -57,6 +59,11 @@ whoever resolves a tag merge knows what to keep.
   `ios/HEXKeyboard/Fork/ForkThreeLanguageLiveWords.swift`, `ios/HEXMobileTests/Fork/ForkThreeLanguageTests.swift`,
   `ios/HEXMobileTests/Fork/ForkThreeLanguageEnglishWordsTests.swift`, `ios/HEXMobileTests/Fork/qa-three-language-lanes.json`,
   and `ios/HEXMobileTests/Fork/qa-three-language-english.json`: three-language dictation.
+- `ios/HEXShared/Fork/ForkTranscriptRules.swift`: removes fillers and spaces mixed Chinese and
+  ASCII letters or digits in app and keyboard final text for Polished, Casual, and Notes. Live
+  previews and Verbatim are unchanged. The pangu subset handles Han/ASCII boundaries and curly
+  quotes without the full punctuation rules. Tests: `ios/HEXMobileTests/Fork/ForkTranscriptRulesTests.swift`
+  and `ios/HEXMobileTests/Fork/qa-transcript-rules.json`.
 
 ## Dropline private API
 

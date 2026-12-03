@@ -1091,6 +1091,7 @@ final class KeyboardLocalDictation {
                     }
                     return
                 }
+                guard !text.isEmpty else { self.endQuietly("empty transcript"); return }
                 // Record typing logs keeps every step; nothing is kept while it is off.
                 let stages: DictationStages? = TypingLogSettings().isEnabled
                     ? DictationStages(

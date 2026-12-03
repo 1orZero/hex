@@ -1,0 +1,149 @@
+import XCTest
+@testable import HEX
+
+@MainActor
+final class ForkTranscriptRulesTests: XCTestCase {
+    private struct MacCases: Decodable {
+        let removeFillers: [String: String]
+        let spaceCjk: [String: String]
+    }
+
+    private func macCases() throws -> MacCases {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "qa-transcript-rules", withExtension: "json"))
+        return try JSONDecoder().decode(MacCases.self, from: Data(contentsOf: url))
+    }
+
+    func testMacFillerCases() throws {
+        assertCases(try macCases().removeFillers, count: 26, applying: ForkTranscriptRules.removeFillers)
+    }
+
+    func testMacSpacingCases() throws {
+        assertCases(try macCases().spaceCjk, count: 6, applying: ForkTranscriptRules.spaceCjk)
+    }
+
+    private func assertCases(_ cases: [String: String], count: Int, applying rule: (String) -> String) {
+        XCTAssertEqual(cases.count, count)
+        for (input, expected) in cases {
+            let actual = rule(input)
+            XCTAssertTrue(
+                actual.utf8.elementsEqual(expected.utf8),
+                "\(input.debugDescription) → \(expected.debugDescription); got \(actual.debugDescription)"
+            )
+        }
+    }
+
+    func testSpacingKeepsLineBreaksAndSeparatesOnlyTheSpecifiedBoundaries() {
+        XCTAssertEqual(ForkTranscriptRules.spaceCjk("說 “ 好 ” 吧"), "說“好”吧")
+        XCTAssertEqual(ForkTranscriptRules.spaceCjk("𠀀A9𠀁😀用“SwiftUI”吧"), "𠀀 A9 𠀁😀用 “SwiftUI” 吧")
+        XCTAssertEqual(ForkTranscriptRules.spaceCjk("改‘API’吧"), "改 ‘API’ 吧")
+        XCTAssertEqual(ForkTranscriptRules.spaceCjk("한글APIかな"), "한글APIかな")
+        XCTAssertEqual(
+            ForkTranscriptRules.spaceCjk("你\u{00A0}好\r\n請用API\u{2028}說 好\u{2029}改 字"),
+            "你好\r\n請用 API\u{2028}說好\u{2029}改字"
+        )
+    }
+
+    func testFillersUseUTF16OffsetsAndJavaScriptBoundaries() {
+        XCTAssertEqual(
+            ForkTranscriptRules.removeFillers("😀𠀀。啊，𠀁\r\n啊，𠀂\u{2028}啊，𠀃\u{2029}啊，𠀄"),
+            "😀𠀀。𠀁\r\n𠀂\u{2028}𠀃\u{2029}𠀄"
+        )
+        XCTAssertEqual(ForkTranscriptRules.removeFillers("Um, can你測試"), "Can你測試")
+        XCTAssertEqual(ForkTranscriptRules.removeFillers("😀 ٣ um wide; 5 um wide"), "😀 ٣ wide; 5 um wide")
+    }
+
+    func testFillersLeaveQuotedCodeAndEmptyQuotesInPlace() {
+        let input = "啊，請留下 ```swift\nUm, can you\n``` 和 `uh, code`。「」啊，明天再說。"
+        XCTAssertEqual(
+            ForkTranscriptRules.removeFillers(input),
+            "請留下 ```swift\nUm, can you\n``` 和 `uh, code`。「」啊，明天再說。"
+        )
+        XCTAssertEqual(ForkTranscriptRules.removeFillers("中文'um, can you'結尾"), "中文'um, can you'結尾")
+    }
+
+    func testPolishedFormatsAfterStyleAndKeepsWhatTheModelHeard() async throws {
+        let restore = try configurePipeline()
+        defer { restore() }
+        let input = "，這個請用Hex打字"
+        let plain = await DictationPipeline(style: .polished, language: "zh-TW").run(input)
+        XCTAssertEqual(plain.heard, input)
+        XCTAssertEqual(plain.formatted, "這個請用 Hex 打字。")
+
+        let replacement = DictationCorrection(heard: "product", meant: "Hex")
+        let withReplacement = await DictationPipeline(
+            style: .polished, language: "zh-TW", replacements: [replacement], lowercase: true
+        ).run("，這個請用 product 打字")
+        XCTAssertEqual(withReplacement.heard, "，這個請用 product 打字")
+        XCTAssertEqual(withReplacement.formatted, "這個請用 hex 打字。")
+    }
+
+    func testTranslationFormatsOnlyTheFinalTextAndFailureUsesSpokenText() async throws {
+        let restore = try configurePipeline(translationTarget: "zh-Hant")
+        defer { restore() }
+        let stub = StubTranslator()
+        let translation = "呃，請用Hex打字"
+        stub.replies = [.success(translation)]
+        let pipeline = DictationPipeline(style: .polished, language: "en-US", translationEngine: stub.engine)
+        let input = "Um, can you type in Hex?"
+        let success = await pipeline.run(input)
+        XCTAssertEqual(stub.inputs, [input])
+        XCTAssertEqual(success.heard, input)
+        XCTAssertEqual(success.translated, translation)
+        XCTAssertEqual(success.formatted, "請用 Hex 打字。")
+
+        stub.status = .supported
+        let failure = await pipeline.run(input)
+        XCTAssertNil(failure.translated)
+        XCTAssertEqual(failure.translationFailure?.reason, .notDownloaded)
+        XCTAssertEqual(failure.formatted, "Can you type in Hex?")
+    }
+
+    func testVerbatimKeepsFillersAndCasualAndNotesKeepTheirStyles() {
+        let input = "啊，請用Hex打字。"
+        XCTAssertEqual(DictationPipeline(style: .verbatim, language: "zh-TW").format(input, language: "zh-TW"), input)
+        XCTAssertEqual(
+            DictationPipeline(style: .casual, language: "zh-TW").format(input, language: "zh-TW"),
+            "請用 Hex 打字"
+        )
+        XCTAssertEqual(
+            DictationPipeline(style: .notes, language: "zh-TW").format("請用Hex打字。請用API測試。", language: "zh-TW"),
+            "- 請用 Hex 打字\n- 請用 API 測試"
+        )
+        XCTAssertEqual(
+            DictationPipeline(style: .polished, language: "en-US").format("Er, 我用Hex打字", language: "en-US"),
+            "我用 Hex 打字。"
+        )
+    }
+
+    func testFillerOnlyRecognitionCanProduceAnEmptyFinalTranscript() async throws {
+        let restore = try configurePipeline()
+        defer { restore() }
+        let input = "啊，啊。呃 um"
+        XCTAssertEqual(ForkTranscriptRules.removeFillers(input), "")
+        let stages = await DictationPipeline(style: .polished, language: "zh-TW").run(input)
+        XCTAssertEqual(stages.heard, input)
+        XCTAssertEqual(stages.formatted, "")
+    }
+
+    private func configurePipeline(translationTarget: String? = nil) throws -> () -> Void {
+        let group = KeyboardBridge.appGroup
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: group))
+        let keys = [
+            "experiments.cleanupTagger",
+            "experiments.translateDictation",
+            "experiments.translateDictation.target",
+            "experiments.translateDictation.pastesTranslation",
+            "experiments.translateDictation.lastFailure",
+        ]
+        let original = defaults.persistentDomain(forName: group) ?? [:]
+        CleanupTaggerSettings(defaults: defaults).isEnabled = false
+        let translation = DictationTranslationSettings(defaults: defaults)
+        translation.isEnabled = translationTarget != nil
+        if let translationTarget { translation.targetLanguage = translationTarget }
+        return {
+            for key in keys {
+                defaults.set(original[key], forKey: key)
+            }
+        }
+    }
+}
