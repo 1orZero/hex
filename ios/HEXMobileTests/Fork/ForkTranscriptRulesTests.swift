@@ -14,7 +14,7 @@ final class ForkTranscriptRulesTests: XCTestCase {
     }
 
     func testMacFillerCases() throws {
-        assertCases(try macCases().removeFillers, count: 26, applying: ForkTranscriptRules.removeFillers)
+        assertCases(try macCases().removeFillers, count: 26) { ForkTranscriptRules.removeFillers($0) }
     }
 
     func testMacSpacingCases() throws {
@@ -138,14 +138,39 @@ final class ForkTranscriptRulesTests: XCTestCase {
         let stages = await DictationPipeline(style: .polished, language: "zh-TW", translationEngine: stub.engine)
             .run("這本手冊對大家都有幫助。")
         XCTAssertEqual(stages.translated, translated)
-        XCTAssertEqual(stages.formatted, "Um guia para 每一個人, funciona.")
+        XCTAssertEqual(stages.formatted, "Um guia para 每一個人, uh, funciona.")
     }
 
-    func testNotesDropAnEntireFillerOnlyListButKeepMixedItems() {
+    func testGermanKeepsUmAndChineseStillRemovesEnglishFillers() {
+        let german = DictationPipeline(style: .polished, language: "de-DE")
+        for input in ["Es geht um das Buch.", "Um acht Uhr treffen wir uns."] {
+            XCTAssertEqual(german.format(input, language: "de-DE"), input)
+        }
+        for language in ["zh-Hant-TW", "yue-Hant-HK", "und"] {
+            XCTAssertEqual(
+                ForkTranscriptRules.apply("Um, can you check?", style: .polished, language: language),
+                "Can you check?"
+            )
+        }
+    }
+
+    func testNotesCleanItemBodiesDropOnlyEmptyItemsAndKeepNumbering() {
         let notes = DictationPipeline(style: .notes, language: "zh-TW")
         XCTAssertEqual(notes.format("呃。呃。", language: "zh-TW"), "")
         XCTAssertEqual(notes.format("1. 呃\n2. 呃", language: "zh-TW"), "")
-        XCTAssertEqual(notes.format("呃。請用Hex打字。", language: "zh-TW"), "- 呃\n- 請用 Hex 打字")
+        XCTAssertEqual(notes.format("呃。請用Hex打字。", language: "zh-TW"), "- 請用 Hex 打字")
+        XCTAssertEqual(
+            notes.format("呃，請買牛奶。呃，請買麵包。", language: "zh-TW"),
+            "- 請買牛奶\n- 請買麵包"
+        )
+        XCTAssertEqual(
+            notes.format("1. 呃\n2. 呃，請買牛奶\n3. 呃\n4. 呃，請買麵包", language: "zh-TW"),
+            "1. 請買牛奶\n2. 請買麵包"
+        )
+        XCTAssertEqual(
+            ForkTranscriptRules.apply("- ```text\n- 呃，請保留\n```\n- 呃，請買牛奶", style: .notes, language: "zh-TW"),
+            "- ```text\n- 呃，請保留\n```\n- 請買牛奶"
+        )
     }
 
     private func configurePipeline(translationTarget: String? = nil) throws -> () -> Void {

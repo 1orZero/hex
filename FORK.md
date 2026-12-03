@@ -61,8 +61,9 @@ whoever resolves a tag merge knows what to keep.
   and `ios/HEXMobileTests/Fork/qa-three-language-english.json`: three-language dictation.
 - `ios/HEXShared/Fork/ForkTranscriptRules.swift`: removes fillers and spaces mixed Chinese and
   ASCII letters or digits in app and keyboard final text for Polished, Casual, and Notes. Live
-  previews and Verbatim are unchanged. Portuguese final text keeps `um` and `Um`. Notes drops a
-  list only if every item contains just fillers. The pangu subset handles Han/ASCII boundaries
+  previews and Verbatim are unchanged. English fillers are removed only for English, Chinese
+  (including Cantonese), or unknown final languages. Notes cleans each list item, drops empty
+  items, and closes gaps in numbering. The pangu subset handles Han/ASCII boundaries
   and curly quotes without the full punctuation rules. Tests: `ios/HEXMobileTests/Fork/ForkTranscriptRulesTests.swift`
   and `ios/HEXMobileTests/Fork/qa-transcript-rules.json`.
 
