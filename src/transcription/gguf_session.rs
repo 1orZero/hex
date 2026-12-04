@@ -1014,3 +1014,6 @@ fn drop_subtitle_credit(transcript: &mut transcribe_cpp::Transcript) {
 #[cfg(test)]
 #[path = "gguf_session_tests.rs"]
 mod tests;
+
+#[cfg(all(test, target_os = "macos"))]
+mod personalization_eval;

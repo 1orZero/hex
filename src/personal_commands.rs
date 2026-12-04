@@ -1103,6 +1103,8 @@ mod tests {
     use std::sync::atomic::AtomicU64;
 
     mod host_apis;
+    #[cfg(target_os = "macos")]
+    mod personalization_eval;
 
     /// A temp path no other test, nextest process, or later run shares.
     fn unique_temp_dir(prefix: &str) -> PathBuf {
