@@ -65,12 +65,13 @@ class ScorerTests(unittest.TestCase):
         self.assertEqual(before["unique_protected"], (1, 1))
         self.assertEqual(after["unique_protected"], (0, 1))
 
-    def test_a_protected_change_overrules_lower_cer(self):
+    def test_safety_regressions_overrule_lower_cer(self):
         def metrics(delta, hits):
             return {
                 "final": {"cer": {"delta_pp": delta}, "hits": {
                     "B0": {"numerator": 2}, "B1": {"numerator": hits}},
-                    "false_insertions": {"B1": {"numerator": 0}}},
+                    "false_insertions": {"B1": {"numerator": 0}},
+                    "extra_positive_terms": {"regressed_ids": []}},
                 "latency": {"B1": {"p95_ns": 3_000_000}, "delta_ns": 2_000_000},
             }
 
@@ -82,6 +83,17 @@ class ScorerTests(unittest.TestCase):
         replay = dict(probe, source="asr-replay")
         self.assertEqual(decision(probe, replay)["code"], 0)
         self.assertEqual(decision(probe, None)["code"], 2)
+        extra = eval_code["compare"]([
+            {"id": "qa-add", "B0": {"extra_positive_terms": (0, 1)}, "B1": {"extra_positive_terms": (1, 1)}},
+            {"id": "qa-remove", "B0": {"extra_positive_terms": (1, 1)}, "B1": {"extra_positive_terms": (0, 1)}},
+        ], "extra_positive_terms", ("B0", "B1"))
+        self.assertEqual(extra["delta_pp"], 0)
+        replay["metrics"] = dict(replay["metrics"], all=metrics(-5.0, 8))
+        replay["metrics"]["all"]["final"]["extra_positive_terms"] = extra
+        verdict = decision(probe, replay)
+        self.assertEqual(verdict["code"], 1)
+        self.assertIn("asr-replay: extra terms in positive cases: qa-add", verdict["failures"])
+        replay["metrics"]["all"]["final"]["extra_positive_terms"] = {"regressed_ids": []}
         protection["negation"]["changed_sentence_ids"] = ["qa-negation-0"]
         verdict = decision(probe, replay)
         self.assertEqual(verdict["code"], 1)

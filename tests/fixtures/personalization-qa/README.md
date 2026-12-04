@@ -36,8 +36,30 @@ offline python3 -B scripts/personalization-eval.py verify-fixtures
 offline python3 -B scripts/test-personalization-eval.py
 offline scripts/check personalization_eval_smoke
 offline python3 -B scripts/personalization-eval.py probe --split dev --out "$D/qa-probe-dev"
+dev_status=0
 offline python3 -B scripts/personalization-eval.py run --split dev \
-  --model "$QA_MODEL" --out "$D/qa-dev" || [ "$?" -eq 1 ]
+  --model "$QA_MODEL" --out "$D/qa-dev" || dev_status=$?
+case "$dev_status" in
+  0|1) ;;
+  2)
+    offline python3 -B - "$D/qa-dev/summary.json" <<'PY'
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as stream:
+        summary = json.load(stream)
+    verdict = summary["candidate_decision"]
+    complete = (summary["split"] == "dev" and summary["tool_acceptance"] == "complete"
+                and verdict["code"] == 2 and verdict["status"] == "insufficient")
+except (OSError, ValueError, TypeError, KeyError):
+    complete = False
+if not complete:
+    sys.exit("Dev did not produce a complete insufficient-evidence report; stopping before freeze.")
+PY
+    ;;
+  *) exit "$dev_status" ;;
+esac
 offline python3 -B scripts/personalization-eval.py freeze --out "$D/qa-lock.json"
 offline python3 -B scripts/personalization-eval.py run --split holdout --lock "$D/qa-lock.json" \
   --model "$QA_MODEL" --out "$D/qa-holdout"

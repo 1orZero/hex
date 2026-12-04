@@ -538,6 +538,9 @@ def decision(probe, asr):
                 failures.append(f"{source}: final CER regressed in {group}")
         if data["insertions"]["new_ids"]:
             failures.append(f"{source}: new false insertions")
+        extra_ids = all_final["extra_positive_terms"]["regressed_ids"]
+        if extra_ids:
+            failures.append(f"{source}: extra terms in positive cases: {', '.join(extra_ids)}")
         hits = all_final["hits"]
         if any(info["changed_sentence_ids"] for info in protection.values()):
             failures.append(f"{source}: protected sentence changed")

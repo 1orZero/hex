@@ -113,6 +113,11 @@ anomalyco/hex#1734, so the fork no longer carries it in `crates/capture/build.rs
 - `ios/HEXMobile/Fork/VocabularyLink.swift` and `ios/HEXMobileTests/Fork/VocabularyLinkTests.swift`: the
   iPhone vocabulary link.
 - `fork/vocabulary.py` and `fork/test_vocabulary.py`: nightly vocabulary upkeep and its tests (see "Vocabulary").
+- `scripts/personalization-eval.py` and `scripts/test-personalization-eval.py`: the offline personalization
+  runner and scorer tests.
+- `src/personal_commands/tests/personalization_eval.rs` and
+  `src/transcription/gguf_session/personalization_eval.rs`: the macOS QuickJS and Whisper evaluation tests.
+- `tests/fixtures/personalization-qa/`: the sealed synthetic corpus, example rule, and evaluation instructions.
 - `src/fork/screen_text.rs`, `src/fork/screen_text.swift`, `src/fork/screen_text/transformation_tests.rs`, and
   `tests/fixtures/fork/qa-screen-text.png`: screen text (see "Screen text").
 - `src/rune_ui/fork_output.rs`: the Output switches (see "Output switches").
