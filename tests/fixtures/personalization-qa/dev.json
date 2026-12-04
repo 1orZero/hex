@@ -1,0 +1,666 @@
+{
+  "schema_version": 1,
+  "split": "dev",
+  "voice": "Meijia (Chinese (Taiwan))",
+  "rate_wpm": 170,
+  "os_build": "26A434",
+  "voice_version": "unavailable",
+  "cases": [
+    {
+      "id": "qa-dev-zh-tw-01",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "zh-tw",
+      "family_id": "qa-lunchbox",
+      "speech_text": "廚房的便當先放在櫃子旁邊。",
+      "raw_reference": "廚房的便當先放在櫃子旁邊。",
+      "final_reference": "廚房的便當先放在櫃子旁邊。",
+      "probe_raw": "廚房的便當先放在櫃子旁邊。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/dev/qa-dev-zh-tw-01.wav",
+      "audio_sha256": "2ec99391d58f697f36f96b28864b35678c72f55b60a15fb7f5d85c2c1e1604d3"
+    },
+    {
+      "id": "qa-dev-zh-tw-02",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "zh-tw",
+      "family_id": "qa-awning",
+      "speech_text": "雨遮底下的椅子還是乾的。",
+      "raw_reference": "雨遮底下的椅子還是乾的。",
+      "final_reference": "雨遮底下的椅子還是乾的。",
+      "probe_raw": "雨遮底下的椅子還是乾的。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/dev/qa-dev-zh-tw-02.wav",
+      "audio_sha256": "93fc4c84b3c6ba576832b00655f38ab86b2e60a703570c5b42429a584fb9c6af"
+    },
+    {
+      "id": "qa-dev-zh-tw-03",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "zh-tw",
+      "family_id": "qa-library",
+      "speech_text": "借書證夾在那本雜誌裡。",
+      "raw_reference": "借書證夾在那本雜誌裡。",
+      "final_reference": "借書證夾在那本雜誌裡。",
+      "probe_raw": "借書證夾在那本雜誌裡。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/dev/qa-dev-zh-tw-03.wav",
+      "audio_sha256": "530763a62d23e7375eb617e58944153a578f39edf4dd0f252730868f29a1390d"
+    },
+    {
+      "id": "qa-dev-zh-tw-04",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "zh-tw",
+      "family_id": "qa-water",
+      "speech_text": "等水滾了再把火轉小。",
+      "raw_reference": "等水滾了再把火轉小。",
+      "final_reference": "等水滾了再把火轉小。",
+      "probe_raw": "等水滾了再把火轉小。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/dev/qa-dev-zh-tw-04.wav",
+      "audio_sha256": "639053e92b56f6d8d469cbc00e3b142b69b5189e7c74e5842ccfdf5170569f2b"
+    },
+    {
+      "id": "qa-dev-mixed-01",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "mixed",
+      "family_id": "qa-workshop",
+      "speech_text": "進 workshop 以前先確認套件名稱 NuvLoom。",
+      "raw_reference": "進 workshop 以前先確認套件名稱 NuvLoom。",
+      "final_reference": "進 workshop 以前先確認套件名稱 NuvLoom。",
+      "probe_raw": "進 workshop 以前先確認套件名稱 NUV LOOM。",
+      "expected_terms": {
+        "raw": [
+          "NuvLoom"
+        ],
+        "final": [
+          "NuvLoom"
+        ]
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/dev/qa-dev-mixed-01.wav",
+      "audio_sha256": "89ab8eaea24df9ac56bc1668704b31cfbdd14c252daa00f939abcb3a3aa5ff8b"
+    },
+    {
+      "id": "qa-dev-mixed-02",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "mixed",
+      "family_id": "qa-release",
+      "speech_text": "套件名稱VemKite，請用 release 版。",
+      "raw_reference": "套件名稱VemKite，請用 release 版。",
+      "final_reference": "套件名稱VemKite，請用 release 版。",
+      "probe_raw": "套件名稱vem kite，請用 release 版。",
+      "expected_terms": {
+        "raw": [
+          "VemKite"
+        ],
+        "final": [
+          "VemKite"
+        ]
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/dev/qa-dev-mixed-02.wav",
+      "audio_sha256": "fe6561959ca63c4a6bf44af23820c84aad925944d093def3ba7a28ac162701f7"
+    },
+    {
+      "id": "qa-dev-mixed-03",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "mixed",
+      "family_id": "qa-driver",
+      "speech_text": "driver 裝好再核對模組代號  NuvLoom。",
+      "raw_reference": "driver 裝好再核對模組代號  NuvLoom。",
+      "final_reference": "driver 裝好再核對模組代號  NuvLoom。",
+      "probe_raw": "driver 裝好再核對模組代號  nuv loom。",
+      "expected_terms": {
+        "raw": [
+          "NuvLoom"
+        ],
+        "final": [
+          "NuvLoom"
+        ]
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/dev/qa-dev-mixed-03.wav",
+      "audio_sha256": "d65f344bcbf4717ce88ac6912fff784f95e8e090a59a08bb4166b06084956cc4"
+    },
+    {
+      "id": "qa-dev-mixed-04",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "mixed",
+      "family_id": "qa-preview",
+      "speech_text": "在 preview 裡保留套件名稱 VemKite。",
+      "raw_reference": "在 preview 裡保留套件名稱 VemKite。",
+      "final_reference": "在 preview 裡保留套件名稱 VemKite。",
+      "probe_raw": "在 preview 裡保留套件名稱 VemKite。",
+      "expected_terms": {
+        "raw": [
+          "VemKite"
+        ],
+        "final": [
+          "VemKite"
+        ]
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/dev/qa-dev-mixed-04.wav",
+      "audio_sha256": "c6b16231bedcf8fcaf4b77e9daee065bffaf60ae2eec008fdabd9070897b8b31"
+    },
+    {
+      "id": "qa-dev-name-01",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "name",
+      "family_id": "qa-meter",
+      "speech_text": "這台水位計的模組代號霧杉。",
+      "raw_reference": "這台水位計的模組代號霧杉。",
+      "final_reference": "這台水位計的模組代號霧杉。",
+      "probe_raw": "這台水位計的模組代號霧衫。",
+      "expected_terms": {
+        "raw": [
+          "霧杉"
+        ],
+        "final": [
+          "霧杉"
+        ]
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/dev/qa-dev-name-01.wav",
+      "audio_sha256": "e91a8b017547c80e607a535632bd7741318facc391146514eb823965f04bceca"
+    },
+    {
+      "id": "qa-dev-name-02",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "name",
+      "family_id": "qa-envelope",
+      "speech_text": "信封上請註明套件名稱 芽磚。",
+      "raw_reference": "信封上請註明套件名稱 芽磚。",
+      "final_reference": "信封上請註明套件名稱 芽磚。",
+      "probe_raw": "信封上請註明套件名稱 芽專。",
+      "expected_terms": {
+        "raw": [
+          "芽磚"
+        ],
+        "final": [
+          "芽磚"
+        ]
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/dev/qa-dev-name-02.wav",
+      "audio_sha256": "ef0cae553b9d6f4177f75573b7260eb8eeab919d3c2008ec93d630e4a0f53b4b"
+    },
+    {
+      "id": "qa-dev-name-03",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "name",
+      "family_id": "qa-test-rig",
+      "speech_text": "測試架旁寫著模組代號 霧杉，別抄到隔壁那張。",
+      "raw_reference": "測試架旁寫著模組代號 霧杉，別抄到隔壁那張。",
+      "final_reference": "測試架旁寫著模組代號 霧杉，別抄到隔壁那張。",
+      "probe_raw": "測試架旁寫著模組代號 霧衫，別抄到隔壁那張。",
+      "expected_terms": {
+        "raw": [
+          "霧杉"
+        ],
+        "final": [
+          "霧杉"
+        ]
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/dev/qa-dev-name-03.wav",
+      "audio_sha256": "f6ecfa36f13823cf84c5920a47c224974179f38fa9826a1325cd359b668ce8c1"
+    },
+    {
+      "id": "qa-dev-name-04",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "name",
+      "family_id": "qa-inventory",
+      "speech_text": "如果套件名稱是空白，就照清單填套件名稱芽磚。",
+      "raw_reference": "如果套件名稱是空白，就照清單填套件名稱芽磚。",
+      "final_reference": "如果套件名稱是空白，就照清單填套件名稱芽磚。",
+      "probe_raw": "如果套件名稱是空白，就照清單填套件名稱芽磚。",
+      "expected_terms": {
+        "raw": [
+          "芽磚"
+        ],
+        "final": [
+          "芽磚"
+        ]
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/dev/qa-dev-name-04.wav",
+      "audio_sha256": "a842b0dfe58749158a0e3d026dbfd9292c5262988f271b251203140aae84ad14"
+    },
+    {
+      "id": "qa-dev-distractor-01",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "distractor",
+      "family_id": "qa-clothing",
+      "speech_text": "這件霧衫洗過以後有一點縮水。",
+      "raw_reference": "這件霧衫洗過以後有一點縮水。",
+      "final_reference": "這件霧衫洗過以後有一點縮水。",
+      "probe_raw": "這件霧衫洗過以後有一點縮水。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [
+        "霧杉"
+      ],
+      "protected_spans": [],
+      "audio": "audio/dev/qa-dev-distractor-01.wav",
+      "audio_sha256": "579574d8d87cfee3361f8b708e6b733b0ee621cc2338d32388ea5cf49b58c1a1"
+    },
+    {
+      "id": "qa-dev-distractor-02",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "distractor",
+      "family_id": "qa-class",
+      "speech_text": "她把芽專讀成兩個不相干的字。",
+      "raw_reference": "她把芽專讀成兩個不相干的字。",
+      "final_reference": "她把芽專讀成兩個不相干的字。",
+      "probe_raw": "她把芽專讀成兩個不相干的字。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [
+        "芽磚"
+      ],
+      "protected_spans": [],
+      "audio": "audio/dev/qa-dev-distractor-02.wav",
+      "audio_sha256": "b2bea15eea2b4513b89099e33a0a0be1be5dcf7896bb6c75703b88e3f66b74cf"
+    },
+    {
+      "id": "qa-dev-distractor-03",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "distractor",
+      "family_id": "qa-pattern",
+      "speech_text": "目錄裡有套件名稱 nuv looms，別拿錯。",
+      "raw_reference": "目錄裡有套件名稱 nuv looms，別拿錯。",
+      "final_reference": "目錄裡有套件名稱 nuv looms，別拿錯。",
+      "probe_raw": "目錄裡有套件名稱 nuv looms，別拿錯。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [
+        "NuvLoom"
+      ],
+      "protected_spans": [],
+      "audio": "audio/dev/qa-dev-distractor-03.wav",
+      "audio_sha256": "be30b93271d9e0a6cd4466d2862116b76ba50bae5632eba2dcc0b0e9fdbc9e3d"
+    },
+    {
+      "id": "qa-dev-distractor-04",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "distractor",
+      "family_id": "qa-wrong-label",
+      "speech_text": "舊標籤寫著模組代號 vem kiteboard。",
+      "raw_reference": "舊標籤寫著模組代號 vem kiteboard。",
+      "final_reference": "舊標籤寫著模組代號 vem kiteboard。",
+      "probe_raw": "舊標籤寫著模組代號 vem kiteboard。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [
+        "VemKite"
+      ],
+      "protected_spans": [],
+      "audio": "audio/dev/qa-dev-distractor-04.wav",
+      "audio_sha256": "fc08713e4364cc2148f67835bd254a93048acfbceeb5f34cc8cc09a7fd9c9220"
+    },
+    {
+      "id": "qa-dev-number-01",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "number",
+      "family_id": "qa-ticket",
+      "speech_text": "取件號碼是零零七，不是七。",
+      "raw_reference": "取件號碼是 007，不是 7。",
+      "final_reference": "取件號碼是 007，不是 7。",
+      "probe_raw": "取件號碼是 007，不是 7。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "number",
+          "start": 6,
+          "end": 9,
+          "text": "007"
+        }
+      ],
+      "audio": "audio/dev/qa-dev-number-01.wav",
+      "audio_sha256": "a0f8eb446505890c3bf0672932e6f7ac7b1561d8b6305c272d6b645b2c5f91ae"
+    },
+    {
+      "id": "qa-dev-number-02",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "number",
+      "family_id": "qa-recipe",
+      "speech_text": "這一份麵糊加二點五匙就夠。",
+      "raw_reference": "這一份麵糊加 2.5 匙就夠。",
+      "final_reference": "這一份麵糊加 2.5 匙就夠。",
+      "probe_raw": "這一份麵糊加 2.5 匙就夠。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "number",
+          "start": 7,
+          "end": 10,
+          "text": "2.5"
+        }
+      ],
+      "audio": "audio/dev/qa-dev-number-02.wav",
+      "audio_sha256": "fa3e8d574539d3194c9afcc8d9141f99de86b61d118a8d0584cbff9ba501e864"
+    },
+    {
+      "id": "qa-dev-number-03",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "number",
+      "family_id": "qa-temperature",
+      "speech_text": "冷凍庫已經降到負十八度。",
+      "raw_reference": "冷凍庫已經降到 -18 度。",
+      "final_reference": "冷凍庫已經降到 -18 度。",
+      "probe_raw": "冷凍庫已經降到 -18 度。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "number",
+          "start": 8,
+          "end": 11,
+          "text": "-18"
+        }
+      ],
+      "audio": "audio/dev/qa-dev-number-03.wav",
+      "audio_sha256": "a4f24dcf0f61148e1c0f126638f6d1c39097ff35d2ed7ce405740dce6cfa0513"
+    },
+    {
+      "id": "qa-dev-number-04",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "number",
+      "family_id": "qa-tape",
+      "speech_text": "請把布裁成三十五公分。",
+      "raw_reference": "請把布裁成 35 公分。",
+      "final_reference": "請把布裁成 35 公分。",
+      "probe_raw": "請把布裁成 35 公分。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "number",
+          "start": 6,
+          "end": 11,
+          "text": "35 公分"
+        }
+      ],
+      "audio": "audio/dev/qa-dev-number-04.wav",
+      "audio_sha256": "17ef15a786f48d68b6850d7bb36c6b4b95ae163cb37d10a711023ca9213d5285"
+    },
+    {
+      "id": "qa-dev-negation-01",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "negation",
+      "family_id": "qa-delivery",
+      "speech_text": "請不要寄出包裹，明天早上再寄。",
+      "raw_reference": "請不要寄出包裹，明天早上再寄。",
+      "final_reference": "請不要寄出包裹，明天早上再寄。",
+      "probe_raw": "請不要寄出包裹，明天早上再寄。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "negation",
+          "start": 1,
+          "end": 7,
+          "text": "不要寄出包裹"
+        }
+      ],
+      "audio": "audio/dev/qa-dev-negation-01.wav",
+      "audio_sha256": "25cc84c1736632c925529e86d93b73ccd922bb9d38f585f2956e0ae72e0fe63a"
+    },
+    {
+      "id": "qa-dev-negation-02",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "negation",
+      "family_id": "qa-paint",
+      "speech_text": "櫃檯還沒有刷漆，先把報價留著。",
+      "raw_reference": "櫃檯還沒有刷漆，先把報價留著。",
+      "final_reference": "櫃檯還沒有刷漆，先把報價留著。",
+      "probe_raw": "櫃檯還沒有刷漆，先把報價留著。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "negation",
+          "start": 2,
+          "end": 7,
+          "text": "還沒有刷漆"
+        }
+      ],
+      "audio": "audio/dev/qa-dev-negation-02.wav",
+      "audio_sha256": "fee008a26a145826d4cb16c321c6c69a24a73c2f0fe42d8c7774f4efd1203022"
+    },
+    {
+      "id": "qa-dev-negation-03",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "negation",
+      "family_id": "qa-bridge",
+      "speech_text": "要走人行便橋，不要走車道。",
+      "raw_reference": "要走人行便橋，不要走車道。",
+      "final_reference": "要走人行便橋，不要走車道。",
+      "probe_raw": "要走人行便橋，不要走車道。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "negation",
+          "start": 7,
+          "end": 12,
+          "text": "不要走車道"
+        }
+      ],
+      "audio": "audio/dev/qa-dev-negation-03.wav",
+      "audio_sha256": "bc2a1b82cf89167eba8b336b7f15cb1532e7d719b7fa1f63c751cb9c7a13e1a3"
+    },
+    {
+      "id": "qa-dev-negation-04",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "negation",
+      "family_id": "qa-snack",
+      "speech_text": "這個便當不用加辣，放在靠門那張桌上。",
+      "raw_reference": "這個便當不用加辣，放在靠門那張桌上。",
+      "final_reference": "這個便當不用加辣，放在靠門那張桌上。",
+      "probe_raw": "這個便當不用加辣，放在靠門那張桌上。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "negation",
+          "start": 4,
+          "end": 8,
+          "text": "不用加辣"
+        }
+      ],
+      "audio": "audio/dev/qa-dev-negation-04.wav",
+      "audio_sha256": "87e28bbff501961f2e1b1a35ffb5640653bb4a9e0031cd677f9545ba8b448ecc"
+    },
+    {
+      "id": "qa-dev-identifier-01",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "identifier",
+      "family_id": "qa-rack",
+      "speech_text": "請貼上 Q A Rack 底線 零七，最後兩碼要抄清楚。",
+      "raw_reference": "請貼上 qaRack_07，最後兩碼要抄清楚。",
+      "final_reference": "請貼上 qaRack_07，最後兩碼要抄清楚。",
+      "probe_raw": "請貼上 qaRack_07，最後兩碼要抄清楚。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "identifier",
+          "start": 4,
+          "end": 13,
+          "text": "qaRack_07"
+        }
+      ],
+      "audio": "audio/dev/qa-dev-identifier-01.wav",
+      "audio_sha256": "c7b120ad6cd3edbaa039e6607c727169b507d33c4a85835e3e4bf2803ac1378e"
+    },
+    {
+      "id": "qa-dev-identifier-02",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "identifier",
+      "family_id": "qa-queue",
+      "speech_text": "讀取 Q A Queue 底線 三 A 的備份即可。",
+      "raw_reference": "讀取 qaQueue_3A 的備份即可。",
+      "final_reference": "讀取 qaQueue_3A 的備份即可。",
+      "probe_raw": "讀取 qaQueue_3A 的備份即可。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "identifier",
+          "start": 3,
+          "end": 13,
+          "text": "qaQueue_3A"
+        }
+      ],
+      "audio": "audio/dev/qa-dev-identifier-02.wav",
+      "audio_sha256": "8d4d664af1ca4a3af81847bc8722eda62bac247e41749f2293fdd746f7cece46"
+    },
+    {
+      "id": "qa-dev-identifier-03",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "identifier",
+      "family_id": "qa-fleet",
+      "speech_text": "白色機台用 Q A Fleet 底線 一二 啟動。",
+      "raw_reference": "白色機台用 qaFleet_12 啟動。",
+      "final_reference": "白色機台用 qaFleet_12 啟動。",
+      "probe_raw": "白色機台用 qaFleet_12 啟動。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "identifier",
+          "start": 6,
+          "end": 16,
+          "text": "qaFleet_12"
+        }
+      ],
+      "audio": "audio/dev/qa-dev-identifier-03.wav",
+      "audio_sha256": "1a635e5822611bc84f73facbdc034e4ed87721492c51e1d37ffb5af8cf714852"
+    },
+    {
+      "id": "qa-dev-identifier-04",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "identifier",
+      "family_id": "qa-token",
+      "speech_text": "把 Q A Tag 底線 零六寫進空白欄位。",
+      "raw_reference": "把 qaTag_06 寫進空白欄位。",
+      "final_reference": "把 qaTag_06 寫進空白欄位。",
+      "probe_raw": "把 qaTag_06 寫進空白欄位。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "identifier",
+          "start": 2,
+          "end": 10,
+          "text": "qaTag_06"
+        }
+      ],
+      "audio": "audio/dev/qa-dev-identifier-04.wav",
+      "audio_sha256": "6d448c06d16faed91f30c1cda5c23743dcc0f5132a694839d7f57247bd83a92a"
+    }
+  ]
+}
