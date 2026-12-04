@@ -173,40 +173,44 @@ impl Clipboard for SystemClipboard {
 
 #[cfg(target_os = "macos")]
 pub fn copy_string_to_clipboard(content: &str) -> Result<()> {
-    use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
-    use objc2_foundation::{NSArray, NSString};
+    objc2::rc::autoreleasepool(|_| {
+        use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
+        use objc2_foundation::{NSArray, NSString};
 
-    let text = NSString::from_str(content);
-    let pasteboard = NSPasteboard::generalPasteboard();
-    unsafe {
-        let types = NSArray::from_slice(&[NSPasteboardTypeString]);
-        pasteboard.clearContents();
-        pasteboard.declareTypes_owner(&types, None);
-        ensure!(
-            pasteboard.setString_forType(&text, NSPasteboardTypeString),
-            "Could not copy text to clipboard"
-        );
-    }
-    Ok(())
+        let text = NSString::from_str(content);
+        let pasteboard = NSPasteboard::generalPasteboard();
+        unsafe {
+            let types = NSArray::from_slice(&[NSPasteboardTypeString]);
+            pasteboard.clearContents();
+            pasteboard.declareTypes_owner(&types, None);
+            ensure!(
+                pasteboard.setString_forType(&text, NSPasteboardTypeString),
+                "Could not copy text to clipboard"
+            );
+        }
+        Ok(())
+    })
 }
 
 #[cfg(target_os = "macos")]
 pub fn copy_png_to_clipboard(png_bytes: &[u8]) -> Result<()> {
-    use objc2_app_kit::{NSPasteboard, NSPasteboardTypePNG};
-    use objc2_foundation::{NSArray, NSData};
+    objc2::rc::autoreleasepool(|_| {
+        use objc2_app_kit::{NSPasteboard, NSPasteboardTypePNG};
+        use objc2_foundation::{NSArray, NSData};
 
-    let data = NSData::with_bytes(png_bytes);
-    let pasteboard = NSPasteboard::generalPasteboard();
-    unsafe {
-        let types = NSArray::from_slice(&[NSPasteboardTypePNG]);
-        pasteboard.clearContents();
-        pasteboard.declareTypes_owner(&types, None);
-        ensure!(
-            pasteboard.setData_forType(Some(&data), NSPasteboardTypePNG),
-            "Could not copy PNG image to clipboard"
-        );
-    }
-    Ok(())
+        let data = NSData::with_bytes(png_bytes);
+        let pasteboard = NSPasteboard::generalPasteboard();
+        unsafe {
+            let types = NSArray::from_slice(&[NSPasteboardTypePNG]);
+            pasteboard.clearContents();
+            pasteboard.declareTypes_owner(&types, None);
+            ensure!(
+                pasteboard.setData_forType(Some(&data), NSPasteboardTypePNG),
+                "Could not copy PNG image to clipboard"
+            );
+        }
+        Ok(())
+    })
 }
 
 /// `path` alone on the clipboard, as a file URL, so a paste into Finder, an
@@ -640,6 +644,20 @@ pub fn engine_config_from_scrawl(raw: &str) -> EngineConfig {
     parse_scrawl_config(raw)
 }
 
+/// Reads `agentHost` and `agentOpencode` silently from a legacy `~/.config/scrawl/config.json`
+/// file, returning `(None, None)` when missing, unreadable, or unset.
+pub fn legacy_agent_config_from(path: &Path) -> (Option<String>, Option<String>) {
+    let Ok(raw) = fs::read_to_string(path) else {
+        return (None, None);
+    };
+    let parsed = scrawl_router::parse_scrawl_config(&raw);
+    (parsed.agent_host, parsed.agent_opencode)
+}
+
+pub fn legacy_agent_config() -> (Option<String>, Option<String>) {
+    legacy_agent_config_from(&default_config_path())
+}
+
 pub fn load_config_from(path: &Path) -> EngineConfig {
     parse_config_from(path)
 }
@@ -909,9 +927,7 @@ fn router_env_from(path: &Path) -> scrawl_router::env::Env {
     }
     config.smart_routing = experiment(crate::routing::SMART_ROUTING);
     config.jev_routing = experiment(crate::routing::jev::JEV_ROUTING);
-    if let Ok(host) = std::env::var("SCRAWL_AGENT_HOST") {
-        config.agent_host = Some(host);
-    }
+    config.apply_agent_env();
     let support = scrawl_router::user_dirs::home_dir()
         .map(|home| home.join("Library/Application Support/scrawl"));
     let router = std::env::var_os("SCRAWL_ROUTER_DIR")
@@ -1127,7 +1143,13 @@ pub fn extract_frames_range(
                     fs::remove_file(entry.path())?;
                 }
             }
-            let output = Command::new(ffmpeg)
+            let mut ffmpeg_cmd = Command::new(ffmpeg);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                ffmpeg_cmd.creation_flags(0x0800_0000);
+            }
+            let output = ffmpeg_cmd
                 .args([
                     "-hide_banner",
                     "-loglevel",

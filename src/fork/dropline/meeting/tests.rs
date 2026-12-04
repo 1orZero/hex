@@ -207,36 +207,48 @@ fn feed(directory: &Path, source: MeetingSource, position: &mut u64, rate: u32, 
 }
 
 fn entry(source: MeetingSource, start_ms: u64, end_ms: u64, text: &str) -> TranscriptEntry {
-    TranscriptEntry {
-        source,
-        start_ms,
-        end_ms,
-        text: text.into(),
-    }
+    TranscriptEntry::new(source, start_ms, end_ms, text)
 }
 
-/// Stands in for the meeting's merge and echo suppression: drops the
-/// microphone entries whose text is in `echo`, sorts, and moves the rest
-/// onto the meeting clock.
-fn local_join(
-    echo: &'static [&'static str],
-) -> impl FnOnce(Vec<TranscriptEntry>, u64, ()) -> (Vec<TranscriptEntry>, u64) {
-    move |mut entries, origin_ms, ()| {
-        let before = entries.len();
-        entries.retain(|entry| {
-            entry.source != MeetingSource::Microphone || !echo.contains(&entry.text.as_str())
-        });
-        let dropped = (before - entries.len()) as u64;
-        entries.sort_by_key(|entry| entry.start_ms);
-        for entry in &mut entries {
+fn local_rows(
+    mut entries: Vec<TranscriptEntry>,
+    echo: &[&str],
+) -> (Vec<(TranscriptEntry, Vec<WordTiming>)>, Vec<bool>) {
+    entries.sort_by_key(|entry| entry.start_ms);
+    let dropped = entries
+        .iter()
+        .map(|entry| {
+            entry.source == MeetingSource::Microphone && echo.contains(&entry.text.as_str())
+        })
+        .collect();
+    (
+        entries
+            .into_iter()
+            .map(|entry| (entry, Vec::new()))
+            .collect(),
+        dropped,
+    )
+}
+
+fn kept_rows(
+    rows: Vec<(TranscriptEntry, Vec<WordTiming>)>,
+    dropped: Vec<bool>,
+    origin_ms: u64,
+) -> Vec<TranscriptEntry> {
+    rows.into_iter()
+        .zip(dropped)
+        .filter_map(|((mut entry, _), dropped)| {
+            if dropped {
+                return None;
+            }
             entry.start_ms -= origin_ms;
             entry.end_ms -= origin_ms;
-        }
-        (entries, dropped)
-    }
+            Some(entry)
+        })
+        .collect()
 }
 
-/// The final pass of a live meeting, as `join` runs it.
+/// The final pass of a live meeting, as `overlay` runs it.
 fn finish(
     recording: &Recording,
     origins: [u64; 2],
@@ -249,12 +261,12 @@ fn finish(
         .find(|live| live.directory == recording.directory)
         .map(|live| live.input.clone())
         .unwrap();
-    let before = entries.clone();
-    let (kept, dropped) = local_join(echo)(entries, origin_ms, ());
-    let merged = recording.meeting.complete(&input, |segments| {
-        merge(origins, &before, kept, origin_ms, segments)
+    let (mut rows, mut dropped) = local_rows(entries, echo);
+    let echo_count = dropped.iter().filter(|&&dropped| dropped).count() as u64;
+    recording.meeting.complete(&input, |segments| {
+        merge(origins, &mut rows, &mut dropped, segments);
     });
-    (merged, dropped)
+    (kept_rows(rows, dropped, origin_ms), echo_count)
 }
 
 fn shown(entries: &[TranscriptEntry]) -> Vec<(MeetingSource, u64, u64, &str)> {
@@ -852,17 +864,16 @@ fn the_next_launch_reuses_answered_segments_sends_no_audio_and_clears_once() {
     let directory = scratch("backfill");
     interrupted(&directory);
     let fake = Fake::new(|_| panic!("audio was sent again"));
-    let entries = interrupted_entries();
-    let (kept, _) = local_join(&[])(entries.clone(), 10_000, ());
-    let merged = backfill(
+    let (mut rows, mut dropped) = local_rows(interrupted_entries(), &[]);
+    backfill(
         &directory,
         ORIGINS,
-        &entries,
-        kept,
-        10_000,
+        &mut rows,
+        &mut dropped,
         &fake,
         Some(&credentials()),
     );
+    let merged = kept_rows(rows, dropped, 10_000);
     assert_eq!(
         shown(&merged),
         [
@@ -873,13 +884,12 @@ fn the_next_launch_reuses_answered_segments_sends_no_audio_and_clears_once() {
     );
     assert_eq!(fake.log(), ["clear"]);
     assert!(summary(&directory).clear_recorded);
-    let (kept, _) = local_join(&[])(entries.clone(), 10_000, ());
+    let (mut rows, mut dropped) = local_rows(interrupted_entries(), &[]);
     backfill(
         &directory,
         ORIGINS,
-        &entries,
-        kept,
-        10_000,
+        &mut rows,
+        &mut dropped,
         &fake,
         Some(&credentials()),
     );
@@ -902,13 +912,12 @@ fn every_memory_clear_outcome_is_recorded_without_its_content() {
         let directory = scratch("clear");
         interrupted(&directory);
         let fake = Fake::texts(&[]).clearing(status, body);
-        let entries = interrupted_entries();
+        let (mut rows, mut dropped) = local_rows(interrupted_entries(), &[]);
         backfill(
             &directory,
             ORIGINS,
-            &entries,
-            entries.clone(),
-            10_000,
+            &mut rows,
+            &mut dropped,
             &fake,
             Some(&credentials()),
         );
@@ -931,13 +940,12 @@ fn every_memory_clear_outcome_is_recorded_without_its_content() {
         endpoint: "https://qa-worker.example/v1/token".into(),
         bearer: "qa-bearer".into(),
     };
-    let entries = interrupted_entries();
+    let (mut rows, mut dropped) = local_rows(interrupted_entries(), &[]);
     backfill(
         &directory,
         ORIGINS,
-        &entries,
-        entries.clone(),
-        10_000,
+        &mut rows,
+        &mut dropped,
         &Unscripted,
         Some(&other),
     );
@@ -948,12 +956,12 @@ fn every_memory_clear_outcome_is_recorded_without_its_content() {
     // No provider any more: nothing is called.
     let directory = scratch("clear");
     interrupted(&directory);
+    let (mut rows, mut dropped) = local_rows(interrupted_entries(), &[]);
     backfill(
         &directory,
         ORIGINS,
-        &entries,
-        entries.clone(),
-        10_000,
+        &mut rows,
+        &mut dropped,
         &Unscripted,
         None,
     );
@@ -981,15 +989,15 @@ fn a_meeting_that_sent_nothing_is_not_cleared() {
         reason: None,
     }));
     let entries = interrupted_entries();
-    let merged = backfill(
+    let (mut rows, mut dropped) = local_rows(entries.clone(), &[]);
+    backfill(
         &directory,
         ORIGINS,
-        &entries,
-        entries.clone(),
-        10_000,
+        &mut rows,
+        &mut dropped,
         &Unscripted,
         Some(&credentials()),
     );
-    assert_eq!(merged, entries);
+    assert_eq!(kept_rows(rows, dropped, 0), entries);
     assert!(!summary(&directory).clear_recorded);
 }

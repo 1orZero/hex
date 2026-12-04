@@ -259,7 +259,7 @@ struct FullKeyboardSnapshotStage: View {
         VStack(spacing: 0) {
             Spacer()
             Text(landed ?? draft)
-                .font(.system(size: 15))
+                .font(.body)
                 .foregroundStyle(ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14)
@@ -306,11 +306,12 @@ private struct FullKeyboardFixture: UIViewRepresentable {
 
     func makeUIView(context: Context) -> FullKeyboardView {
         let model = context.coordinator.model
-        model.needsGlobeKey = false
+        // The live words keep iOS's globe key where it was, as the Duo's keyboard always shows one.
+        model.needsGlobeKey = state == "live-words"
         let now: TimeInterval = 10_000
         let warm = KeyboardSnapshot(state: .ready, heartbeat: now - 0.1, expiresAt: now + 14 * 60)
         switch state {
-        case "recording":
+        case "recording", "live-words":
             model.configureFixture(
                 snapshot: KeyboardSnapshot(
                     state: .recording,
@@ -452,6 +453,13 @@ private struct FullKeyboardFixture: UIViewRepresentable {
             case "no-access-hint":
                 // The Hex key tapped without Full Access.
                 view.showFullAccessHint()
+            case "live-words":
+                // Show what I say, In bar: the words so far in place of the keys.
+                model.liveText.begin(showsPreview: true, typesIntoField: false)
+                model.liveText.update(LiveTranscript(
+                    settled: "All right, this is a dictation test to see if the on-device model on the iPhone hears me.",
+                    tentative: ""
+                ))
             case "style":
                 view.debugShowStyleMenu()
             case "languages":
@@ -762,6 +770,8 @@ class FixtureTextTarget: KeyboardTextTarget {
     var documentIdentifier: UUID?
     /// Simulates a host whose window reports no text after the cursor.
     var hidesAfterText = false
+    /// Optional per-edit callback simulating UIKit's `UIInputViewController.textDidChange`.
+    var onTextDidChange: (() -> Void)?
 
     init(text: String = "", appearance: UIKeyboardAppearance? = nil) {
         self.text = text
@@ -786,6 +796,7 @@ class FixtureTextTarget: KeyboardTextTarget {
         let idx = text.index(text.startIndex, offsetBy: clamped)
         text.insert(contentsOf: inserted, at: idx)
         cursorIndex = clamped + inserted.count
+        onTextDidChange?()
     }
 
     func deleteBackward() {
@@ -794,6 +805,7 @@ class FixtureTextTarget: KeyboardTextTarget {
         let removeIdx = text.index(text.startIndex, offsetBy: clamped - 1)
         text.remove(at: removeIdx)
         cursorIndex = clamped - 1
+        onTextDidChange?()
     }
 
     func adjustTextPosition(byCharacterOffset offset: Int) {

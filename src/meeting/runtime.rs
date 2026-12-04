@@ -96,6 +96,7 @@ impl Meetings {
     /// recording keeps its audio and finishes its transcript at the next
     /// launch.
     pub(crate) fn join(self) {
+        crate::meeting::watcher::wake();
         if self.controller.join().is_err() {
             tracing::error!("meeting controller panicked");
         }
@@ -105,14 +106,16 @@ impl Meetings {
 
 /// Asks the controller to start, stop, or summarize a meeting.
 pub(crate) fn request(request: MeetingRequest) -> Result<(), String> {
-    if let Some(lock) = crate::labs::Feature::Meetings.managed() {
-        return Err(lock.refusal().into());
+    if crate::policy::Policy::current().locks(crate::policy::Lock::Meetings) {
+        return Err(crate::policy::Lock::Meetings.refusal().into());
     }
     REQUESTS
         .get()
         .ok_or("meetings are not running")?
         .try_send(request)
-        .map_err(|error| format!("could not reach the meeting recorder: {error}"))
+        .map_err(|error| format!("could not reach the meeting recorder: {error}"))?;
+    crate::meeting::watcher::wake();
+    Ok(())
 }
 
 /// The recording state the tray shows.

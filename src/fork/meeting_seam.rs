@@ -149,12 +149,7 @@ mod tests {
     use crate::meeting::MeetingSource;
 
     fn entry(start_ms: u64, end_ms: u64, text: &str) -> TranscriptEntry {
-        TranscriptEntry {
-            source: MeetingSource::System,
-            start_ms,
-            end_ms,
-            text: text.into(),
-        }
+        TranscriptEntry::new(MeetingSource::System, start_ms, end_ms, text)
     }
 
     #[test]

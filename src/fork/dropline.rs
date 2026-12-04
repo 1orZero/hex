@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::transcription::engine::{
-    LiveStream, Offline, PendingTranscript, Source, Transcribed, TranscriptionEngine,
+    LiveStream, Offline, PauseChunks, PendingTranscript, Source, Transcribed, TranscriptionEngine,
 };
 
 pub use store::DEFAULT_ENDPOINT;
@@ -332,25 +332,27 @@ impl Local {
     }
 }
 
-/// The clip's local transcript. While Dropline transcribes the clip
-/// (`dropline` is `Some`) and the capture streamed nothing, the local model
-/// runs only if Dropline fails; otherwise the engine starts it now.
+/// The clip's local transcript. Local captures reuse any pause chunks, and
+/// already-open live streams finish immediately. Without a live stream, a
+/// cloud job decodes the full clip locally only after the provider fails.
 pub fn local(
     dropline: &Option<Job>,
     engine: &Arc<TranscriptionEngine>,
     stream: Option<LiveStream>,
+    pause_chunks: Option<PauseChunks>,
     clip: Vec<f32>,
     offline: Offline,
 ) -> color_eyre::eyre::Result<Local> {
     if dropline.is_none() || stream.is_some() {
         return engine
-            .finish_with(stream, clip, offline)
+            .finish_with_chunks(stream, pause_chunks, clip, offline)
             .map(Local::Running);
     }
+    drop(pause_chunks);
     let engine = engine.clone();
     Ok(Local::Deferred(Box::new(move || {
         engine
-            .finish_with(None, clip, offline)
+            .finish_with_chunks(None, None, clip, offline)
             .map_err(|error| error.to_string())
     })))
 }
@@ -401,6 +403,7 @@ fn answer(
                 }
             }
             Ok(Transcribed {
+                model: None,
                 text,
                 source: Source::Offline,
                 finish_ms,
@@ -631,6 +634,7 @@ mod tests {
             &None,
             &engine,
             None,
+            None,
             vec![0.0; 1_600],
             counted(&runs, Duration::ZERO),
         )
@@ -652,6 +656,7 @@ mod tests {
         let local = local(
             &job,
             &engine,
+            None,
             None,
             vec![0.0; 1_600],
             counted(&runs, Duration::ZERO),
@@ -694,6 +699,7 @@ mod tests {
             &job,
             &engine,
             None,
+            None,
             vec![0.0; 1_600],
             counted(&runs, Duration::ZERO),
         )
@@ -735,6 +741,7 @@ mod tests {
             &job,
             &engine,
             None,
+            None,
             vec![0.0; 1_600],
             counted(&runs, Duration::ZERO),
         )
@@ -771,6 +778,7 @@ mod tests {
         let local = local(
             &job,
             &engine,
+            None,
             None,
             vec![0.0; 1_600],
             counted(&runs, Duration::ZERO),

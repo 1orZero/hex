@@ -28,6 +28,8 @@ use objc2_app_kit::NSWorkspace;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ContextSnapshot {
+    /// The model that actually transcribed this clip; never read from mutable settings.
+    pub transcription_model: Option<crate::transcription::models::TranscriptionModelId>,
     pub application: Option<String>,
     pub browser_url: Option<Url>,
     pub window_title: Option<String>,
@@ -107,6 +109,7 @@ pub struct ContextMonitor {
     /// Wakes the worker for a refresh; one pending request is enough.
     refreshes: SyncSender<()>,
     requested: Arc<AtomicU64>,
+    #[cfg(test)]
     completed: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
 }
@@ -183,8 +186,30 @@ impl ContextMonitor {
     /// Whether the refresh `ticket` completed: its snapshot is queued or was
     /// already delivered. A refresh whose snapshot the one-slot channel
     /// held back isn't complete until it is delivered.
+    #[cfg(test)]
     pub fn refreshed_since(&self, ticket: u64) -> bool {
         self.completed.load(Ordering::Acquire) >= ticket
+    }
+
+    #[cfg(test)]
+    pub(crate) fn scripted_for_test(
+        application: &'static str,
+        pid: i32,
+        mut page: impl FnMut() -> Option<Url> + Send + 'static,
+        poll_interval: Duration,
+    ) -> Self {
+        Self::start_with_capture(
+            move || {
+                Ok(Frontmost {
+                    application: Some(application.into()),
+                    pid,
+                    scripted: true,
+                    ..Frontmost::default()
+                })
+            },
+            move |_| page(),
+            poll_interval,
+        )
     }
 
     /// Starts the polling thread over an injected cheap frontmost read and
@@ -278,6 +303,7 @@ impl ContextMonitor {
             updates,
             refreshes,
             requested,
+            #[cfg(test)]
             completed,
             stop,
         }
@@ -286,6 +312,7 @@ impl ContextMonitor {
 
 fn snapshot_of(front: &Frontmost, page: Option<Url>) -> ContextSnapshot {
     ContextSnapshot {
+        transcription_model: None,
         application: front.application.clone(),
         browser_url: page.or_else(|| front.page.clone()),
         window_title: front.window_title.clone(),
@@ -339,6 +366,7 @@ impl ContextSnapshot {
             match browser.meeting_tab() {
                 Ok(Some((browser_url, window_title))) => {
                     return Ok(Self {
+                        transcription_model: None,
                         application: Some(browser.name.into()),
                         browser_url: Some(browser_url),
                         window_title,
@@ -371,6 +399,7 @@ impl ContextSnapshot {
                 // rule is shared with Windows (`detection::call_page`).
                 let (url, title) = crate::meeting::detection::call_page(&pages);
                 return Ok(Self {
+                    transcription_model: None,
                     application: Some(browser.name.into()),
                     browser_url: url,
                     window_title: title,
@@ -421,6 +450,7 @@ impl ContextSnapshot {
             .any(|current| application_names_equal(current, application))
     }
 
+    #[cfg(debug_assertions)]
     pub fn label(&self) -> String {
         match (&self.application, self.browser_host()) {
             (Some(application), Some(host)) => format!("{application} · {host}"),
@@ -653,6 +683,7 @@ const SCRIPTABLE_BROWSERS: &[ScriptableBrowser] = browsers![
     ("com.operasoftware.Opera", "Opera", Chromium),
     ("com.vivaldi.Vivaldi", "Vivaldi", Chromium),
     ("company.thebrowser.Browser", "Arc", Chromium),
+    ("company.thebrowser.dia", "Dia", Chromium),
     ("net.imput.helium", "Helium", Chromium),
     ("org.chromium.Chromium", "Chromium", Chromium),
 ];
@@ -1090,6 +1121,10 @@ mod tests {
         assert_eq!(
             ScriptableBrowser::from_bundle_id("at.studio.AsideBrowser").map(|browser| browser.name),
             Some("Aside")
+        );
+        assert_eq!(
+            ScriptableBrowser::from_bundle_id("company.thebrowser.dia").map(|browser| browser.name),
+            Some("Dia")
         );
         assert_eq!(
             ScriptableBrowser::from_bundle_id("com.google.Chrome").map(|browser| browser.name),

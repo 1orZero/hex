@@ -205,8 +205,7 @@ Numbers said in words are written in digits, as Apple's
 the tagger, so the tagger never removes a number in digits outside a self-correction).
 Parakeet V2 now and then writes a whole sentence in words ("The ratio is five point
 five.", "november twenty second"), mostly in a real voice: 53 of 80 test sentences in
-Ryan's cloned voice against 11 of 80 in macOS voices (macOS 27.2.1,
-`experiments/2026-11-22-hex-numbers`). It writes decimals ("5.5", "3.1.4", "1.2
+Ryan's cloned voice against 11 of 80 in macOS voices (macOS 27.2.1). It writes decimals ("5.5", "3.1.4", "1.2
 million"), percentages ("20%"), numbers from ten up and compounds ("25", "312",
 "15,000"; commas from 10,000, as Apple writes "8000"), years ("1999", "2026"), money
 with "dollars" ("$5", "$15.40"), two to nine before a plural noun or unit ("2 dogs", "6
@@ -255,7 +254,9 @@ and Type as I speak's, the two switches it replaced): **Off**, **In bar** (the d
 or **Into field**. **In bar**: the full keyboard's keys go and the words so far take their place
 under the recording bar (`LiveDictationPreviewView`), the settled words in the keys'
 ink and the tail the recogniser may still change muted, the newest line in view with
-whole lines above it. It takes every touch where the keys were, so nothing types while
+whole lines above it. On the split keyboard (the Duo unfolded) the bar and the words
+keep a centred column no wider than 600 pt, ✕ and ✓ at its end, rather than reaching
+the two halves' edges. It takes every touch where the keys were, so nothing types while
 it shows, and a tap on the words finishes the dictation as ✓ does (✕ is still the only
 way to throw one away). Only a tap, by the keys' own measures: a touch that moves more
 than a key's slop (`FullKeyboardEngine.accentSlop`, 10 pt) or is held as long as a key
@@ -400,7 +401,7 @@ picked and Multilingual again. The keyboard dictates its languages itself, as it
 it once Settings › Dictation › Speech model in keyboard has it loaded there (below), and
 with Apple's speech recognition until then or wherever it can't load. Which model is picked
 never opens Hex (until 2026-11-24, once Hex had it ready, Dictate and the Hex key opened
-Hex for its languages unless the keyboard had it loaded too). Measured on a Mac (`~/dev/experiments/2026-11-21-hex-multilingual-parakeet`):
+Hex for its languages unless the keyboard had it loaded too). Measured on macOS:
 mixed Dutch-English test sentences 7.5% WER against Apple Speech nl-NL's 26.9%,
 pure Dutch 0.9% (0.4%), pure English 0% (0%). Load memory, compile time and speed
 on an iPhone are unmeasured.
@@ -511,7 +512,7 @@ keyboard recording at 56 MB and peaking at 72 MB while V2 transcribed 9.4 s of a
 outside the footprint. Twenty dictations in one keyboard process stayed on V2 with a
 peak of 96 MB, ten hide-and-show cycles and a five-minute hide kept the process and the
 model, a new process reloaded it in 0.3 s, and Ultra peaked at 66 MB (607 MB on the
-Neural Engine). A probe keyboard (`~/dev/experiments/2026-11-22-hex-keyboard-asr/native`)
+Neural Engine). A probe keyboard
 put 60 s of audio at 0.25–0.5 s; on the CPU, four chunks at once passed the limit
 there, so the keyboard never runs that. Linking FluidAudio into the keyboard grows its binary from
 5.9 to 12.6 MB and, with the switch off, its footprint at launch by about 0.2 MB
@@ -1022,10 +1023,15 @@ app, a warm session and the Action Button each kept 59.8 s.
   the iPhone's hears the speakers and the road), else the iPhone's, so AirPods
   and other Bluetooth headphones keep playing at full quality and nothing
   waits for call audio; **iPhone** always the built-in one; **Bluetooth** also
-  Bluetooth hands-free microphones (AirPods, Bluetooth car kits, which iOS
-  can't tell from headphones), in call audio (8–16 kHz) and still mixing. Only
-  Bluetooth adds `allowBluetoothHFP`, and the input is always set
-  explicitly. The warm keepalive stays on the iPhone's microphone whatever the
+  Bluetooth microphones (AirPods, Bluetooth car kits, which iOS can't tell from
+  headphones) while still mixing. On iOS 26+ without Voice Isolation, Bluetooth
+  records in `.default` mode with `bluetoothHighQualityRecording` alongside
+  `allowBluetoothHFP` (and `setPrefersNoInterruptionsFromSystemAlerts(true)`,
+  reset on teardown), so supported AirPods capture full-bandwidth bidirectional
+  audio and other headsets or car kits fall back to HFP call audio (8–16 kHz);
+  Voice Isolation keeps `.voiceChat`. Only Bluetooth adds `allowBluetoothHFP`,
+  and the input is always set explicitly. The warm keepalive stays on the
+  iPhone's microphone whatever the
   choice, so a warm session never holds a car or headset in call audio between
   dictations; a dictation moves to its input as it starts (a Bluetooth
   headset's call link can take 0.5–2 s, unmeasured here). The setting replaced

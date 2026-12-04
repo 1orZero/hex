@@ -91,8 +91,8 @@ let
       hash = "sha256-h7g5m6MAQ+7SjmZjLfXbKaTvbCyBLcEGwop3oFzL4qg=";
     };
     "transcribe-cpp-sys-0.4.1" = {
-      rev = "60bed89dab84f7c1fddc3a17ad7fa8a27ddfba19";
-      hash = "sha256-zyvuCkvze16s9ve2FI2Q6m80h61FuBwdD4HVAc4EnUA=";
+      rev = "762cd9f9df42975a91a2690012fa12c3f34d2528";
+      hash = "sha256-u9RtB7XCK/hGFAZ1ZZBz/OneUuPUhvTDWAm662lx1dM=";
     };
   };
   # The vendor tree names every Git crate `<name>-<version>`, so the rune
@@ -121,8 +121,19 @@ rustPlatform.buildRustPackage (finalAttrs: {
       ../packaging
       # The Annotate skill the CLI reads into its instructions.
       ../skills
-      # The iOS cleaner's instructions, compared by a test.
+      # The iOS cleaner's instructions and Core ML loaders, compared by tests.
       ../ios/HEXMobile/TranscriptCleanup.swift
+      ../ios/HEXMobile/CleanupV2/CleanupV2Engine.swift
+      ../ios/HEXShared/Formatting/CleanupTagger.swift
+      # The iOS cleanup tagger's vocabulary and fixtures: Rust tests run the
+      # desktop cleanup against them.
+      ../ios/HEXKeyboard/CleanupTagger/HexCleanupTaggerVocab.txt
+      ../ios/HEXMobileTests/Fixtures/cleanup-reconstruct.json
+      ../ios/HEXMobileTests/Fixtures/cleanup-tagger-handwritten.json
+      ../ios/HEXMobileTests/Fixtures/cleanup-tokenizer.json
+      # The iOS cleanup model download script: a Rust test checks the desktop
+      # model pin names the same release asset.
+      ../ios/scripts/fetch-cleanup-model.sh
       # The Labs registry's published copy: a Rust test compares it to the registry.
       ../site/src/labs.json
       ../macos/HexMicrophoneDriver/Info.plist
@@ -256,7 +267,8 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   dontUseCmakeConfigure = true;
   env = buildEnv;
-  # Desktop and installed-model tests are #[ignore]; run the remaining suite.
+  # Desktop, installed-model, and wall-clock timing tests are #[ignore]; run the
+  # remaining suite.
   doCheck = true;
   # Hex's suite keeps process-global state (the lab switches, a model download
   # in flight), while CI and `scripts/check` run nextest, which isolates each

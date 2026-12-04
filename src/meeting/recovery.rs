@@ -204,9 +204,7 @@ pub(super) fn can_recover() -> bool {
     let Ok(settings) = crate::app_settings::AppSettings::read() else {
         return false;
     };
-    settings.meetings.available()
-        && crate::labs::Feature::Meetings.shipped()
-        && model_installed(&settings.transcription)
+    settings.meetings.available() && model_installed(&settings.transcription)
 }
 
 fn model_installed(selection: &crate::transcription::models::TranscriptionSelection) -> bool {
@@ -332,11 +330,19 @@ fn write_attempt(directory: &Path) -> Result<()> {
         .min(MAX_RECOVERY_ATTEMPTS);
     let path = attempt_path(directory);
     let temporary = path.with_extension("tmp");
-    let mut file = File::create(&temporary)?;
-    super::set_owner_only(&temporary, false)?;
-    writeln!(file, "{count}")?;
-    file.sync_all()?;
-    fs::rename(&temporary, &path)?;
+    let written = (|| -> Result<()> {
+        let mut file = File::create(&temporary)?;
+        super::set_owner_only(&temporary, false)?;
+        writeln!(file, "{count}")?;
+        file.sync_all()?;
+        Ok(())
+    })();
+    if let Err(error) =
+        written.and_then(|()| crate::durable::rename_atomic(&temporary, &path).map_err(Into::into))
+    {
+        let _ = fs::remove_file(&temporary);
+        return Err(error);
+    }
     crate::durable::sync_directory(directory)?;
     Ok(())
 }
@@ -625,6 +631,7 @@ mod tests {
             notes_export_removed: false,
             audio_removed_at_ms: None,
             imported: false,
+            speakers: Default::default(),
         }
     }
 

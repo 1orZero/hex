@@ -34,8 +34,11 @@ const INK_FADE_MS: u64 = 650;
 /// The start glow rises over the first 0.12 s and is gone by 1.1 s.
 const GLOW_RISE_MS: f32 = 120.0;
 const GLOW_FALL_MS: [f32; 2] = [350.0, 1100.0];
-/// While a capture records, the overlay looks for new strokes this often.
+/// While a capture draws or fades ink, the overlay ticks at 60 Hz.
 const FRAME: Duration = Duration::from_micros(16_667);
+/// While a capture records with no active strokes, glow, or Shift tip, poll
+/// less aggressively instead of spinning at 60 Hz.
+const IDLE_FRAME: Duration = Duration::from_millis(100);
 /// The key of the overlay's root element, which fills its viewport: reading
 /// its laid-out size (`Cx::layout_size`) is the overlay's own size in points,
 /// the space its pointer moves and its strokes are drawn in.
@@ -309,9 +312,9 @@ fn poll(s: &mut InkState, _now: f64, tx: &mut Tx) -> bool {
             } else {
                 rune::OverlayInput::All
             });
-            // For Escape, where the desktop gives the overlay the keyboard.
-            // XWayland never focuses this window, so it asks for nothing.
-            if drawing && !s.xwayland {
+            // For Escape, where the desktop gives the overlay the keyboard
+            // (see `asks_for_keys`).
+            if drawing && asks_for_keys(s.xwayland) {
                 overlay.request_keys();
             }
         }
@@ -341,7 +344,12 @@ fn poll(s: &mut InkState, _now: f64, tx: &mut Tx) -> bool {
             overlay.show();
         }
     }
-    tx.wake_after(FRAME);
+    let active = drawing
+        || tip.is_some()
+        || !scene.ink.is_empty()
+        || !scene.laser.is_empty()
+        || scene.glow > 0.0;
+    tx.wake_after(if active { FRAME } else { IDLE_FRAME });
     changed |= scene != s.scene;
     if changed {
         // The scene already holds every fade and tail at this instant;
@@ -444,10 +452,10 @@ impl InkOverlay {
                 },
                 prewarm: true,
                 // Escape while drawing, asked for only then.
-                keys: if xwayland {
-                    rune::KeyPolicy::None
-                } else {
+                keys: if asks_for_keys(xwayland) {
                     rune::KeyPolicy::OnDemand
+                } else {
+                    rune::KeyPolicy::None
                 },
                 ..Default::default()
             })
@@ -483,10 +491,21 @@ impl InkOverlay {
     }
 }
 
+/// Whether the ink overlay asks for the keyboard (for Escape) while drawing.
+/// XWayland never focuses it. Windows' keyboard hook already hears Escape,
+/// and taking the keys there brings the full-screen overlay to the front:
+/// activating a topmost window raises it above the capsule, so the pen's
+/// second click landed on the ink instead of turning drawing off (#2955).
+/// Without the keys, the overlay also never activates on a click.
+fn asks_for_keys(xwayland: bool) -> bool {
+    !xwayland && cfg!(not(target_os = "windows"))
+}
+
 /// Whether this overlay can only show on XWayland (Linux Wayland without
 /// layer-shell), decided when it is made because keys and input are fixed
 /// then. Elsewhere, and on a compositor with layer-shell or X11, it is
-/// click-through until drawing and asks for the keyboard for Escape.
+/// click-through until drawing and asks for the keyboard for Escape, except
+/// on Windows ([`asks_for_keys`]).
 fn takes_xwayland_pointer() -> bool {
     #[cfg(target_os = "linux")]
     {

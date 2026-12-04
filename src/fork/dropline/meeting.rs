@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use super::client::{self, Cleared, Failure, Transport};
 use crate::dictation::StreamingResampler;
-use crate::meeting::{MeetingManifest, MeetingSource, TranscriptEntry};
+use crate::meeting::{MeetingManifest, MeetingSource, TranscriptEntry, WordTiming};
 use segmenter::{Cut, Segmenter};
 use sidecar::{Line, SegmentLine, State};
 
@@ -222,43 +222,36 @@ pub(crate) fn offer(
     }
 }
 
-/// The final pass: `join` merges and echo-suppresses `entries` as before;
-/// a meeting sent to Dropline, now or before Hex quit, then puts Dropline's
-/// words in the entries its answered segments cover.
-pub(crate) fn join<E>(
+/// Overlays Dropline's text after the local echo decision. Each row is still
+/// on the capture clock, in the same order as the echo mask.
+pub(crate) fn overlay(
     directory: &Path,
     manifest: &MeetingManifest,
-    entries: Vec<TranscriptEntry>,
-    origin_ms: u64,
-    envelope: E,
-    join: impl FnOnce(Vec<TranscriptEntry>, u64, E) -> (Vec<TranscriptEntry>, u64),
-) -> (Vec<TranscriptEntry>, u64) {
+    rows: &mut [(TranscriptEntry, Vec<WordTiming>)],
+    dropped: &mut [bool],
+) {
     let live = lock(&LIVE)
         .iter()
         .find(|live| live.directory == directory)
         .map(|live| (live.input.clone(), Arc::clone(&live.meeting)));
     if live.is_none() && !sidecar::exists(directory) {
-        return join(entries, origin_ms, envelope);
+        return;
     }
     let origins = [&manifest.system, &manifest.microphone]
         .map(|track| track.first_arrival_us.unwrap_or_default() / 1_000);
-    let before = entries.clone();
-    let (kept, dropped) = join(entries, origin_ms, envelope);
-    let kept = match live {
+    match live {
         Some((input, meeting)) => meeting.complete(&input, |segments| {
-            merge(origins, &before, kept, origin_ms, segments)
+            merge(origins, rows, dropped, segments);
         }),
         None => backfill(
             directory,
             origins,
-            &before,
-            kept,
-            origin_ms,
+            rows,
+            dropped,
             &*production(),
             saved_credentials().as_ref(),
         ),
-    };
-    (kept, dropped)
+    }
 }
 
 /// At launch: the memory clear a quit cut short, for each meeting that sent
@@ -333,12 +326,11 @@ fn clear_unless_recorded(
 fn backfill(
     directory: &Path,
     origins: [u64; 2],
-    before: &[TranscriptEntry],
-    kept: Vec<TranscriptEntry>,
-    origin_ms: u64,
+    rows: &mut [(TranscriptEntry, Vec<WordTiming>)],
+    dropped: &mut [bool],
     transport: &dyn Transport,
     credentials: Option<&Credentials>,
-) -> Vec<TranscriptEntry> {
+) {
     let summary = sidecar::Summary::of(sidecar::read(directory));
     tracing::info!(
         segments = summary.segments.len(),
@@ -349,23 +341,20 @@ fn backfill(
             .count(),
         "finishing a meeting with the Dropline segments it recorded"
     );
-    let merged = merge(origins, before, kept, origin_ms, &summary.segments);
+    merge(origins, rows, dropped, &summary.segments);
     if summary.sent() && !summary.clear_recorded {
         clear_unless_recorded(directory, transport, credentials);
     }
-    merged
 }
 
-/// `kept` with Dropline's words from the answered `segments`; `origins`
-/// are each track's first arrival on the capture clock (system, then
-/// microphone), in ms.
+/// `origins` are each track's first arrival on the capture clock (system,
+/// then microphone), in ms.
 fn merge(
     origins: [u64; 2],
-    before: &[TranscriptEntry],
-    kept: Vec<TranscriptEntry>,
-    origin_ms: u64,
+    rows: &mut [(TranscriptEntry, Vec<WordTiming>)],
+    dropped: &mut [bool],
     segments: &[SegmentLine],
-) -> Vec<TranscriptEntry> {
+) {
     let origin = |track| origins[index(track)];
     let answered = segments
         .iter()
@@ -380,7 +369,7 @@ fn merge(
             })
         })
         .collect::<Vec<_>>();
-    align::merge(before, kept, origin_ms, &answered)
+    align::merge(rows, dropped, &answered);
 }
 
 /// The Worker's memory clear, as the sidecar line that records it.
@@ -544,11 +533,7 @@ impl Meeting {
     /// with `merge`, and clears Dropline's memory once if audio was sent:
     /// after a request still in flight is over, or at once when Hex is
     /// quitting, leaving the outcome unrecorded while that request runs.
-    fn complete(
-        self: &Arc<Self>,
-        input: &SyncSender<Input>,
-        merge: impl FnOnce(&[SegmentLine]) -> Vec<TranscriptEntry>,
-    ) -> Vec<TranscriptEntry> {
+    fn complete(self: &Arc<Self>, input: &SyncSender<Input>, merge: impl FnOnce(&[SegmentLine])) {
         let deadline = Instant::now() + self.finish_budget;
         let (done, finished) = mpsc::sync_channel(1);
         if input.send(Input::Finish(done)).is_ok() {
@@ -588,13 +573,12 @@ impl Meeting {
         let segments = progress.segments.clone();
         let sending = progress.sending;
         drop(progress);
-        let merged = merge(&segments);
+        merge(&segments);
         if sending && !crate::desktop::process_exit::quitting() {
             Arc::clone(self).clear_later();
         } else {
             self.clear_once(!sending);
         }
-        merged
     }
 
     /// Clears Dropline's memory on its own thread once the request in

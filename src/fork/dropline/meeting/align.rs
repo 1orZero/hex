@@ -8,7 +8,7 @@
 //! its shares, and keeps its local text when a stretch it overlaps gave it
 //! none. A segment whose alignment is too weak keeps its local text.
 
-use crate::meeting::{MeetingSource, TranscriptEntry};
+use crate::meeting::{MeetingSource, TranscriptEntry, WordTiming};
 
 /// A segment whose aligned characters are fewer than this share of its
 /// longer side keeps its local text.
@@ -28,66 +28,39 @@ pub(super) struct Answered<'a> {
     pub text: &'a str,
 }
 
-/// `kept` (meeting clock, after echo suppression) with Dropline's text in
-/// place of the local text inside each answered segment it aligns with.
-/// `before_echo` is the same transcript on the capture clock before
-/// suppression; `origin_ms` moves one clock onto the other.
+/// Aligns every row, including echoes, so a dropped row's share cannot
+/// reach a neighbour. The mask and the native timings follow the same rows.
 pub(super) fn merge(
-    before_echo: &[TranscriptEntry],
-    kept: Vec<TranscriptEntry>,
-    origin_ms: u64,
+    rows: &mut [(TranscriptEntry, Vec<WordTiming>)],
+    dropped: &mut [bool],
     answered: &[Answered<'_>],
-) -> Vec<TranscriptEntry> {
-    let mut before = before_echo.to_vec();
-    before.sort_by_key(|entry| entry.start_ms);
-    // Suppression keeps a subsequence of the sorted entries and only moves
-    // their times.
-    let mut kept_at = vec![None; before.len()];
-    let mut next = 0;
-    for (index, entry) in kept.iter().enumerate() {
-        while let Some(candidate) = before.get(next) {
-            next += 1;
-            if candidate.source == entry.source
-                && candidate.text == entry.text
-                && candidate.start_ms.saturating_sub(origin_ms) == entry.start_ms
-                && candidate.end_ms.saturating_sub(origin_ms) == entry.end_ms
-            {
-                kept_at[next - 1] = Some(index);
-                break;
-            }
-        }
+) {
+    if answered.is_empty() {
+        return;
     }
+    let before = rows.iter().map(|(entry, _)| entry).collect::<Vec<_>>();
     let mut parts = vec![Vec::new(); before.len()];
     for (index, share) in segment_shares(&before, answered) {
         parts[index].push(share);
     }
-    // A kept entry takes Dropline's text only when every stretch it overlaps
-    // gave it a share. Either way it took part in each segment's alignment,
-    // so Dropline's words for it never go to a neighbour.
-    let mut texts: Vec<Option<String>> = vec![None; kept.len()];
-    for (index, entry) in before.iter().enumerate() {
-        if let Some(kept) = kept_at[index]
-            && !parts[index].is_empty()
-            && covered(entry, answered)
-        {
-            texts[kept] = parts[index]
-                .iter()
-                .cloned()
-                .collect::<Option<Vec<_>>>()
-                .and_then(|shares| joined(&shares, &entry.text));
+    for (((entry, words), dropped), parts) in rows.iter_mut().zip(dropped).zip(parts) {
+        if *dropped || parts.is_empty() || !covered(entry, answered) {
+            continue;
+        }
+        let Some(text) = parts
+            .into_iter()
+            .collect::<Option<Vec<_>>>()
+            .and_then(|shares| joined(&shares, &entry.text))
+        else {
+            continue;
+        };
+        if text.is_empty() {
+            *dropped = true;
+        } else if entry.text != text {
+            entry.text = text;
+            words.clear();
         }
     }
-    kept.into_iter()
-        .zip(texts)
-        .filter_map(|(mut entry, text)| match text {
-            None => Some(entry),
-            Some(text) if text.is_empty() => None,
-            Some(text) => {
-                entry.text = text;
-                Some(entry)
-            }
-        })
-        .collect()
 }
 
 /// Each entry of `before`'s share of Dropline's text in every answered
@@ -95,7 +68,7 @@ pub(super) fn merge(
 /// weakly, or where Dropline heard nothing in the segment holding the
 /// entry's middle.
 fn segment_shares(
-    before: &[TranscriptEntry],
+    before: &[&TranscriptEntry],
     answered: &[Answered<'_>],
 ) -> Vec<(usize, Option<String>)> {
     let mut segments = answered.iter().collect::<Vec<_>>();
@@ -416,12 +389,7 @@ mod tests {
     use super::*;
 
     fn entry(source: MeetingSource, start_ms: u64, end_ms: u64, text: &str) -> TranscriptEntry {
-        TranscriptEntry {
-            source,
-            start_ms,
-            end_ms,
-            text: text.into(),
-        }
+        TranscriptEntry::new(source, start_ms, end_ms, text)
     }
 
     const YOU: MeetingSource = MeetingSource::Microphone;
@@ -438,6 +406,30 @@ mod tests {
             .collect()
     }
 
+    fn merge_entries(
+        before: &[TranscriptEntry],
+        echo: &[usize],
+        origin_ms: u64,
+        answered: &[Answered<'_>],
+    ) -> Vec<TranscriptEntry> {
+        let mut rows = before
+            .iter()
+            .cloned()
+            .map(|entry| (entry, Vec::new()))
+            .collect::<Vec<_>>();
+        let mut dropped = vec![false; before.len()];
+        for &index in echo {
+            dropped[index] = true;
+        }
+        merge(&mut rows, &mut dropped, answered);
+        let kept = rows
+            .into_iter()
+            .zip(dropped)
+            .filter_map(|((entry, _), dropped)| (!dropped).then_some(entry))
+            .collect::<Vec<_>>();
+        shifted(&kept, origin_ms)
+    }
+
     fn texts(entries: &[TranscriptEntry]) -> Vec<(MeetingSource, u64, &str)> {
         entries
             .iter()
@@ -451,9 +443,9 @@ mod tests {
             entry(THEM, 10_000, 12_000, "qa 今天 我們 討論 頭 發"),
             entry(THEM, 12_500, 15_000, "還有 軟體 發布 的 時間"),
         ];
-        let merged = merge(
+        let merged = merge_entries(
             &before,
-            shifted(&before, 10_000),
+            &[],
             10_000,
             &[Answered {
                 track: THEM,
@@ -533,10 +525,9 @@ mod tests {
             entry(YOU, 1_200, 3_200, "我們 下週 上線"),
             entry(YOU, 3_600, 5_000, "好 的 沒 問題"),
         ];
-        let kept = shifted(&[before[0].clone(), before[2].clone()], 1_000);
-        let merged = merge(
+        let merged = merge_entries(
             &before,
-            kept,
+            &[1],
             1_000,
             &[Answered {
                 track: YOU,
@@ -574,10 +565,9 @@ mod tests {
             entry(YOU, 4_000, 8_000, "我們 下週 一起 上線"),
             entry(YOU, 8_500, 9_500, "沒 問題"),
         ];
-        let kept = shifted(&[before[0].clone(), before[2].clone()], 1_000);
-        let merged = merge(
+        let merged = merge_entries(
             &before,
-            kept,
+            &[1],
             1_000,
             &[
                 segment(1, 0, 5_000, "QA 好的我知道。我們下週"),
@@ -596,9 +586,9 @@ mod tests {
             entry(YOU, 1_000, 3_000, "qa 好 的 我 知道"),
             entry(YOU, 4_000, 8_000, "我們 下週 一起 上線"),
         ];
-        let merged = merge(
+        let merged = merge_entries(
             &before,
-            shifted(&before, 1_000),
+            &[],
             1_000,
             &[segment(1, 0, 5_000, "QA 好的我知道。我們下週")],
         );
@@ -617,9 +607,9 @@ mod tests {
             entry(YOU, 0, 3_500, "qa Good morning everyone"),
             entry(YOU, 4_000, 8_000, "we will deploy tomorrow morning"),
         ];
-        let merged = merge(
+        let merged = merge_entries(
             &before,
-            shifted(&before, 0),
+            &[],
             0,
             &[
                 segment(1, 0, 5_000, "QA Good morning everyone, we will"),
@@ -635,9 +625,9 @@ mod tests {
         );
         // A 178 s cut inside a word: the local text writes it as one.
         let before = [entry(YOU, 4_000, 8_000, "qa ship the deployment today")];
-        let merged = merge(
+        let merged = merge_entries(
             &before,
-            shifted(&before, 0),
+            &[],
             0,
             &[
                 segment(1, 0, 5_000, "QA ship the deplo"),
@@ -656,9 +646,9 @@ mod tests {
             8_000,
             "qa We will deploy tomorrow morning",
         )];
-        let merged = merge(
+        let merged = merge_entries(
             &before,
-            shifted(&before, 0),
+            &[],
             0,
             &[
                 segment(1, 0, 5_000, "QA We will"),
@@ -711,9 +701,9 @@ mod tests {
             entry(YOU, 0, 3_000, "qa 我們 下週"),
             entry(YOU, 4_000, 7_000, "一起 上線 吧"),
         ];
-        let merged = merge(
+        let merged = merge_entries(
             &before,
-            shifted(&before, 0),
+            &[],
             0,
             &[segment(1, 0, 6_000, "QA 我們下週。一起上線")],
         );
@@ -730,9 +720,9 @@ mod tests {
             entry(THEM, 9_000, 9_800, "段外 的 句子"),
         ];
         let kept = shifted(&before, 0);
-        let merged = merge(
+        let merged = merge_entries(
             &before,
-            kept.clone(),
+            &[],
             0,
             &[Answered {
                 track: THEM,
@@ -756,7 +746,7 @@ mod tests {
             end_ms: 5_000,
             text: "",
         }];
-        assert_eq!(merge(&before, kept.clone(), 0, &answered), kept);
+        assert_eq!(merge_entries(&before, &[], 0, &answered), kept);
     }
 
     #[test]
@@ -766,9 +756,9 @@ mod tests {
             entry(THEM, 4_500, 6_500, "跨 段 的 句子"),
             entry(THEM, 7_000, 9_000, "第二 段 的 話"),
         ];
-        let merged = merge(
+        let merged = merge_entries(
             &before,
-            shifted(&before, 0),
+            &[],
             0,
             &[
                 Answered {
@@ -803,9 +793,9 @@ mod tests {
             entry(YOU, 0, 1_000, "qa 打開 api v2"),
             entry(YOU, 1_200, 2_000, "然後 部署"),
         ];
-        let merged = merge(
+        let merged = merge_entries(
             &before,
-            shifted(&before, 0),
+            &[],
             0,
             &[Answered {
                 track: YOU,

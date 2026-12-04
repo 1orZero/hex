@@ -64,6 +64,7 @@ extension FullKeyboardView {
         dismissStyleMenu()
         plane.cancelAllTouches()
         let panel = EmojiPanelView(library: library, usage: makeEmojiUsage())
+        panel.lettersTitle = engine.language.lettersKeyLabel
         panel.palette = palette
         panel.showsKeyPopups = engine.showsKeyPopups
         panel.onKeyDown = { [weak self] in self?.keyFeedback() }
@@ -90,7 +91,7 @@ extension FullKeyboardView {
     /// The row's suggestions for the text before the cursor and your use, and the grid's
     /// Frequently used.
     func fillEmojiPanel() {
-        emojiPanel?.fill(before: routedTarget.document.documentContextBeforeInput)
+        emojiPanel?.fill(before: engine.typingContext ?? routedTarget.document.documentContextBeforeInput)
     }
 
     func closeEmojiPanel() {
@@ -250,7 +251,7 @@ extension FullKeyboardView {
         results.renderer = panel.glyphs
         results.palette = palette
         results.fontSize = panel.rowFontSize
-        results.emptyText = "No emoji"
+        results.emptyText = String(localized: "No emoji")
         results.onPick = { [weak self] index in
             guard let self, index < self.emojiResultEntries.count, let panel = self.emojiPanel else { return }
             self.keyFeedback()
@@ -316,6 +317,7 @@ extension FullKeyboardView {
             panel.frame = routedTarget.isSearching ? content : bounds
             panel.metrics = m
             panel.horizontalInset = layout.horizontalInset
+            panel.lettersTitle = layout.language.lettersKeyLabel
             // The panel covers the keyboard while it shows, so the emoji key's keycap sits in
             // it at the plane's frame (the lift is zero then); the ABC experiment puts the
             // panel's ABC under it. Searching lifts the panel and hides it, and shows ABC
@@ -338,7 +340,7 @@ extension FullKeyboardView {
     func emojiForFinishedWord() -> [KeyboardSuggestion] {
         guard showsEmojiSuggestions, emojiPanel == nil, !routedTarget.isSearching,
               engine.target.autocorrectionType != .no else { return [] }
-        let before = routedTarget.document.documentContextBeforeInput
+        let before = engine.typingContext ?? routedTarget.document.documentContextBeforeInput
         guard let before, before.hasSuffix(" "), !before.hasSuffix("  ") else { return [] }
         guard let library = loadEmojiLibrary() else { return [] }
         let usage = makeEmojiUsage()

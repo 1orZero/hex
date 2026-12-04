@@ -10,12 +10,7 @@ use super::notes::{display_title, provisional_title, summarize_entries};
 use super::*;
 
 fn entry(source: MeetingSource, start_ms: u64, text: &str) -> TranscriptEntry {
-    TranscriptEntry {
-        source,
-        start_ms,
-        end_ms: start_ms + 4_000,
-        text: text.into(),
-    }
+    TranscriptEntry::new(source, start_ms, start_ms + 4_000, text)
 }
 
 fn conversation() -> Vec<TranscriptEntry> {
@@ -174,7 +169,7 @@ fn every_meeting_chunk_is_traditional_before_its_words_are_joined() {
         .iter()
         .map(|entry| (entry.start_ms, entry.end_ms, entry.text.as_str()))
         .collect::<Vec<_>>();
-    assert_eq!(shown, [(0, 2_000, "qa-頭 髮 很 好")]);
+    assert_eq!(shown, [(0, 2_000, "qa-頭髮很好")]);
 }
 
 pub(super) fn manifest(id: &str) -> MeetingManifest {
@@ -214,13 +209,13 @@ pub(super) fn manifest(id: &str) -> MeetingManifest {
         notes_export_removed: false,
         audio_removed_at_ms: None,
         imported: false,
+        speakers: Speakers::default(),
     }
 }
 
 /// A meeting sent to Dropline, through the real WAV writer: two different
 /// `qa-` tracks in 10 ms packets, a capture gap the writer pads, a
-/// segment without speech, a segment Dropline fails, and echo. The final
-/// pass takes `transcript::transcribe`'s join, as the hook runs it.
+/// segment without speech, a segment Dropline fails, and echo.
 #[test]
 fn a_dropline_meeting_through_the_wav_writer_keeps_times_sources_and_order() {
     use std::sync::{Arc, mpsc};
@@ -263,7 +258,14 @@ fn a_dropline_meeting_through_the_wav_writer_keeps_times_sources_and_order() {
 
     let (sender, receiver) = mpsc::sync_channel::<AudioPacket>(64);
     let writer_directory = directory.clone();
-    let writer = std::thread::spawn(move || write_tracks(&writer_directory, receiver, None));
+    let writer = std::thread::spawn(move || {
+        write_tracks(
+            &writer_directory,
+            receiver,
+            None,
+            &AtomicU64::new(NO_AUDIO_YET),
+        )
+    });
     let start_us = 5_000_000_u64;
     let packet = |source, arrival_us, samples: &[f32]| AudioPacket {
         source,
@@ -313,13 +315,13 @@ fn a_dropline_meeting_through_the_wav_writer_keeps_times_sources_and_order() {
     let system_origin = stats.system.first_arrival_us.unwrap() / 1_000;
     let microphone_origin = stats.microphone.first_arrival_us.unwrap() / 1_000;
     let resumed_ms = system_origin + (150 * BLOCK as u64 + padded) * 1_000 / u64::from(RATE);
-    let local = |source, start_ms: u64, end_ms: u64, text: &str| TranscriptEntry {
-        source,
-        start_ms,
-        end_ms,
-        text: text.into(),
+    let local = |source, start_ms, end_ms, text: &str| {
+        (
+            TranscriptEntry::new(source, start_ms, end_ms, text),
+            Vec::new(),
+        )
     };
-    let entries = vec![
+    let mut rows = vec![
         local(
             MeetingSource::System,
             system_origin + 100,
@@ -351,27 +353,17 @@ fn a_dropline_meeting_through_the_wav_writer_keeps_times_sources_and_order() {
             "qa 斷線 之後 的 本機 句子",
         ),
     ];
-    let origin_ms = system_origin.min(microphone_origin);
-    let join = |mut entries: Vec<TranscriptEntry>, origin_ms: u64, (): ()| {
-        entries.retain(|entry| entry.text != "我們 下週 上線");
-        entries.sort_by_key(|entry| entry.start_ms);
-        for entry in &mut entries {
-            entry.start_ms -= origin_ms;
-            entry.end_ms -= origin_ms;
-        }
-        (entries, 1)
-    };
-    let (merged, dropped) =
-        crate::fork::dropline::meeting::join(&directory, &manifest, entries, origin_ms, (), join);
-    assert_eq!(dropped, 1);
-    let shown = merged
+    rows.sort_by_key(|(entry, _)| entry.start_ms);
+    let mut dropped = rows
         .iter()
-        .map(|entry| {
-            (
-                entry.source,
-                entry.start_ms + origin_ms,
-                entry.text.as_str(),
-            )
+        .map(|(entry, _)| entry.text == "我們 下週 上線")
+        .collect::<Vec<_>>();
+    crate::fork::dropline::meeting::overlay(&directory, &manifest, &mut rows, &mut dropped);
+    let shown = rows
+        .iter()
+        .zip(dropped)
+        .filter_map(|((entry, _), dropped)| {
+            (!dropped).then_some((entry.source, entry.start_ms, entry.text.as_str()))
         })
         .collect::<Vec<_>>();
     assert_eq!(
@@ -450,7 +442,7 @@ fn a_hard_cut_keeps_the_new_speech_of_a_chunk_answered_as_one_segment() {
             "start": start,
             "overlap": overlap,
             "tail": tail,
-            "len": 160_000,
+            "len": 160_000 + 16 * 21,
             "transcript": {
                 "text": text,
                 "segments": [{ "startMs": 0, "endMs": 10_000, "text": text }],
