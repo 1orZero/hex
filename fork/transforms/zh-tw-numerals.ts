@@ -20,10 +20,12 @@ const currencies = [
   "SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD USN UYI UYU UYW UZS VED VES",
   "VND VUV WST XAF XAG XAU XBA XBB XBC XBD XCD XCG XDR XOF XPD XPF XPT XSU XTS XUA YER ZAR ZMW ZWG",
 ].join(" ").replace(/ /g, "|")
-const technicalToken = /[A-Za-z0-9０-９_.\-/\\#@:+=*^~%$＿．－／＼＃＠：＋＝＊＾～％＄±−×÷≤≥‰°]+/g
+const technicalChar = /[A-Za-z0-9０-９_.\-/\\#@:+=*^~%$＿．－／＼＃＠：＋＝＊＾～％＄±−×÷≤≥‰°]/
+const technicalToken = new RegExp(`${technicalChar.source}+`, "g")
 const plainDigits = /^[0-9]+$/
 const approximatePairs = new Set(["1:2", "2:3", "3:4", "3:5", "4:5", "5:6", "6:7", "7:8", "8:9"])
 const numericSeries = /[0-9]+(?:(?: *、 *| +)[0-9]+)+/g
+const commaSeries = new RegExp(`(?<!${technicalChar.source})[0-9]+(?:(?: *[、，] *| +)[0-9]+)+`, "g")
 const approximation = new RegExp(`([0-9]+)( *、 *| +)([0-9]+)( *)(${counter}|成)`, "g")
 const noApproximatePrefix = /(?:第|星期|週|禮拜) *$/
 const telephone = /(?:[+＋] *)?(?:[0-9]+|\([0-9]+\))(?:(?:[ -]+|\b(?=\())(?:[0-9]+|\([0-9]+\)))+/g
@@ -61,6 +63,21 @@ const templates = [
 
 const ordinal = /第( *)([0-9]+)(?:( +)(?=\p{Script=Han}))?/gu
 const weekday = /(星期|週|禮拜)( *)([0-9]+)/g
+const weekdayPrefix = /(?:星期|週|禮拜) *$/
+const asciiYearPrefix = /[0-9]+ *年 *$/
+const calendarEra = /(?:民國|西元前?|公元前?) *$/
+const chineseUnit = "[一二三四五六七八九]"
+const numeralBoundary = "(?<![0-9０-９零〇一二兩两三四五六七八九十廿卅卌百千萬万億亿兆壹貳贰參叁肆伍陸陆柒捌玖拾佰仟])"
+const chineseDate = new RegExp(
+  numeralBoundary +
+  `(十[一二]?|${chineseUnit})( *)月( *)(三十一?|二?十${chineseUnit}?|${chineseUnit}) *[日號]`,
+  "g",
+)
+const chineseYearPrefix = new RegExp(`${numeralBoundary}([零〇一二兩三四五六七八九十百千]+) *年 *$`)
+const yearDigits = new RegExp(`^${chineseUnit}[零〇一二三四五六七八九]{0,3}$`)
+const yearPlaces = new RegExp(
+  `^(?:([一二兩三四五六七八九])千)?(?:([一二兩三四五六七八九])百)?([零〇])?(${chineseUnit}?十)?(${chineseUnit})?$`,
+)
 const quantity = new RegExp(`([0-9]+)( *)(${counter})`, "g")
 
 function intersects(a: Interval, b: Interval): boolean {
@@ -97,6 +114,9 @@ function protection(text: string): Interval[] {
   for (const found of text.matchAll(telephone)) {
     const count = found[0].replace(/[^0-9]/g, "").length
     if (count >= 7 && count <= 15) locks.push({ start: found.index, end: found.index + found[0].length })
+  }
+  for (const found of text.matchAll(commaSeries)) {
+    if (found[0].includes("，")) locks.push({ start: found.index, end: found.index + found[0].length })
   }
   for (const found of text.matchAll(numericSeries)) {
     const digits = found[0].match(/[0-9]+/g) ?? []
@@ -194,12 +214,54 @@ function lowerTiers(text: string, useCounters: boolean): Match[] {
   return matches
 }
 
+function dateValue(word: string): string {
+  const [first, last] = word.split("十")
+  if (last === undefined) return String(numbers.indexOf(first))
+  return String((first === "" ? 1 : numbers.indexOf(first)) * 10 + numbers.indexOf(last))
+}
+
+function yearEdit(prefix: string): Edit | undefined {
+  const found = chineseYearPrefix.exec(prefix)
+  if (!found) return
+  const [, word] = found
+  let year: number
+  if (yearDigits.test(word)) {
+    year = Number([...word].map(char => values.get(char) ?? 0).join(""))
+  } else {
+    const places = yearPlaces.exec(word)
+    if (!places) return
+    const [, thousands, hundreds, zero, tens, ones] = places
+    const skippedPlace = (thousands && !hundreds && (tens || ones)) || (hundreds && !tens && ones)
+    if (Boolean(zero) !== Boolean(skippedPlace)) return
+    year = (values.get(thousands) ?? 0) * 1000 + (values.get(hundreds) ?? 0) * 100
+      + (tens ? Number(dateValue(tens)) : 0) + (values.get(ones) ?? 0)
+  }
+  if (!year || (year < 100 && !calendarEra.test(prefix.slice(0, found.index)))) return
+  return { start: found.index, end: found.index + word.length, value: String(year) }
+}
+
 function rewrite(text: string, useCounters: boolean): string {
-  if (!/[0-9]/.test(text)) return text
-  const locks = protection(text)
+  const hasAscii = /[0-9]/.test(text)
+  const locks = hasAscii ? protection(text) : []
+  const changes: Edit[] = []
+  for (const found of text.matchAll(chineseDate)) {
+    const start = found.index
+    const prefix = text.slice(0, start)
+    if (weekdayPrefix.test(prefix)) continue
+    const [, month, beforeMonth, afterMonth, day] = found
+    const dayStart = start + month.length + beforeMonth.length + 1 + afterMonth.length
+    const year = yearEdit(prefix)
+    locks.push({ start: year?.start ?? asciiYearPrefix.exec(prefix)?.index ?? start, end: start + found[0].length })
+    if (year) changes.push(year)
+    changes.push(
+      { start, end: start + month.length, value: dateValue(month) },
+      { start: dayStart, end: dayStart + day.length, value: dateValue(day) },
+    )
+  }
+  if (!hasAscii && changes.length === 0) return text
   const free = (match: Match): boolean => !locks.some(lock => intersects(lock, match))
     && !match.edits.some(edit => locks.some(lock => intersects(lock, edit)))
-  const proposals = tierOne(text).filter(free)
+  const proposals = hasAscii ? tierOne(text).filter(free) : []
   proposals.sort((a, b) => (b.end - b.start) - (a.end - a.start) || a.order - b.order)
   const edits = new Map<number, Edit>()
   for (const match of proposals) {
@@ -219,8 +281,8 @@ function rewrite(text: string, useCounters: boolean): string {
     while (digit.test(text[end] ?? "")) end++
     return { start, end }
   })
-  const changes = [...edits.values()]
-  const lower = lowerTiers(text, useCounters)
+  for (const edit of edits.values()) changes.push(edit)
+  const lower = hasAscii ? lowerTiers(text, useCounters) : []
   lower.sort((a, b) => a.tier - b.tier || a.start - b.start || b.end - a.end || a.order - b.order)
   for (const match of lower) {
     if (!free(match) || occupied.some(span => intersects(span, match))) continue
