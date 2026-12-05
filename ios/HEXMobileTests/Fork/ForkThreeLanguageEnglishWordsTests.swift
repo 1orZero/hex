@@ -86,7 +86,8 @@ final class ForkThreeLanguageEnglishWordsTests: XCTestCase {
             }
             replaced += repaired.replaced
         }
-        XCTAssertEqual(replaced, 45)
+        // Upstream's en.hextm now lists "relist", so qa-o-yue-mix-3-base keeps it.
+        XCTAssertEqual(replaced, 44)
     }
 
     /// The same clips against Hex's English typing model, as dictation reads it.

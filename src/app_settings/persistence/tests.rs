@@ -107,6 +107,29 @@ fn a_retired_yearly_stats_key_never_returns_to_the_file() {
 }
 
 #[test]
+fn a_retired_playground_switch_loads_cleanly_without_backup() {
+    for raw in [
+        br#"{"labs":{"playground":true}}"#.as_slice(),
+        br#"{"labs":{"playground":false}}"#.as_slice(),
+        br#"{"labs":{"cleanup_tagger":true,"cleanup_tagger_v2":false,"screen_vocabulary":false,"learn_from_corrections":true}}"#.as_slice(),
+        br#"{"labs":{"live_chapters":false,"meeting_import":true,"transcript_edits":false,"meeting_speaker_names":false}}"#.as_slice(),
+    ] {
+        let file = SettingsFile::new(raw);
+        let (settings, issue) = AppSettings::load_checked_from(&file.path).unwrap();
+        assert!(issue.is_none(), "retired labs switches must load cleanly");
+        assert!(settings.clean_up_what_i_say);
+        assert!(settings.screen_vocabulary);
+        assert!(settings.learn_from_corrections);
+        assert!(settings.meetings.speaker_names);
+        assert!(settings.meetings.live_chapters);
+        assert!(
+            file.backups().is_empty(),
+            "must not create unreadable backup"
+        );
+    }
+}
+
+#[test]
 fn simultaneous_updates_serialize_the_read_merge_and_write() {
     let file = SettingsFile::new(b"{}");
     let base = AppSettings::load_from(&file.path).unwrap();

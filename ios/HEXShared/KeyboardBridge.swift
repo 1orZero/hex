@@ -492,6 +492,13 @@ nonisolated enum KeyboardFullAccess: Equatable, Sendable {
 @MainActor
 struct KeyboardBridge {
     nonisolated static let appGroup = "group.anomaly.hex.mobile"
+    /// Single cached App Group UserDefaults handle across the app and keyboard extension,
+    /// avoiding repeated CFPreferences suite setup on hot paths and timer ticks.
+    nonisolated(unsafe) static let sharedDefaults: UserDefaults? = UserDefaults(suiteName: appGroup)
+
+    nonisolated static func defaults(suiteName: String) -> UserDefaults? {
+        suiteName == appGroup ? sharedDefaults : UserDefaults(suiteName: suiteName)
+    }
     /// Posted by the keyboard each time it reports Full Access (`recordFullAccess`).
     nonisolated static let fullAccessDarwinNotification = "anomaly.hex.mobile.keyboard.fullAccess"
     /// The keyboard's Darwin notification, forwarded on the main thread once
@@ -518,13 +525,14 @@ struct KeyboardBridge {
         static let heldDictation = "keyboard.heldDictation"
         static let shownAt = "keyboard.shownAt"
         static let hiddenAt = "keyboard.hiddenAt"
+        static let successfulDictationCount = "successful_dictation_count"
     }
 
     private let defaults: UserDefaults?
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
-    init(defaults: UserDefaults? = UserDefaults(suiteName: Self.appGroup)) {
+    init(defaults: UserDefaults? = Self.sharedDefaults) {
         self.defaults = defaults
     }
 
@@ -786,6 +794,19 @@ struct KeyboardBridge {
             heartbeat: fullAccessOnReport?.at,
             now: now
         )
+    }
+
+    /// Total completed dictations with non-empty text across the keyboard and app.
+    /// Written silently by both targets; read only by the container app for review prompting.
+    var successfulDictationCount: Int {
+        defaults?.integer(forKey: Key.successfulDictationCount) ?? 0
+    }
+
+    @discardableResult
+    func recordSuccessfulDictation() -> Int {
+        let next = successfulDictationCount + 1
+        defaults?.set(next, forKey: Key.successfulDictationCount)
+        return next
     }
 
     func publish(_ snapshot: KeyboardSnapshot) {

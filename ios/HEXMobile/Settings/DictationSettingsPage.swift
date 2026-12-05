@@ -192,12 +192,10 @@ struct DictationSettingsPage: View {
             // words instead of two interacting switches.
             if #available(iOS 26.0, *) {
                 SettingsCard {
-                    HStack(spacing: 12) {
-                        SettingsRowLabel(
-                            title: String(localized: "Live words"),
-                            detail: liveMode.detail
-                        )
-                        Spacer(minLength: 8)
+                    SettingsAdaptiveRow(
+                        title: String(localized: "Live words"),
+                        detail: liveMode.detail
+                    ) {
                         SettingsSegments(
                             items: LiveDictationMode.allCases,
                             selected: liveMode,
@@ -220,7 +218,14 @@ struct DictationSettingsPage: View {
                     detail: String(localized: "Drops ums, repeats and corrected words"),
                     isOn: toggleBinding(
                         { CleanupTaggerSettings().isEnabled },
-                        { CleanupTaggerSettings().isEnabled = $0 }
+                        { enabled in
+                            CleanupTaggerSettings().isEnabled = enabled
+                            if enabled {
+                                CleanupV3Engine.shared.prepare()
+                            } else {
+                                CleanupV3Engine.shared.unload()
+                            }
+                        }
                     )
                 )
 
@@ -297,9 +302,7 @@ struct DictationSettingsPage: View {
                 // Hidden where the keyboard dictates by itself and it would say Off.
                 if keepsWarmRow || dictation.showsKeepMicWarm {
                     VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 12) {
-                            SettingsRowLabel(title: String(localized: "Keep mic warm"))
-                            Spacer(minLength: 8)
+                        SettingsAdaptiveRow(title: String(localized: "Keep mic warm")) {
                             SettingsSegments(
                                 items: WarmSessionDuration.allCases,
                                 selected: dictation.warmDuration,
@@ -316,7 +319,7 @@ struct DictationSettingsPage: View {
                         // Under the row, full width: beside the four segments it wrapped to three
                         // lines.
                         Text("Keeps the mic open after a dictation so the next starts at once")
-                            .font(.system(size: 12))
+                            .font(.footnote)
                             .foregroundStyle(HexTheme.textMuted)
                             .fixedSize(horizontal: false, vertical: true)
                     }

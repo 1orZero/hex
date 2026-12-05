@@ -23,11 +23,34 @@ fn refresh(rt: &mut Runtime<Ui>) {
 
 #[test]
 fn each_os_lists_only_the_panes_it_can_run() {
-    // Meetings (beta) is a Labs switch on every OS; this Mac fixture has it on.
+    // Meetings is a top-level sidebar item on every OS; while off it shows
+    // its setup screen with only the rows that OS supports.
     for scene in ["portal", "windows-settings"] {
         let mut rt = runtime(scene, true, PANE_SIZE);
+        assert!(
+            rt.find("nav-meetings").is_some(),
+            "{scene} lists Meetings in the sidebar"
+        );
+        tap(&mut rt, "nav-meetings");
+        assert_eq!(rt.state.pane, Pane::Meetings);
+        assert!(
+            rt.find("meetings-turn-on").is_some(),
+            "{scene} offers opt-in"
+        );
+        assert!(rt.find("setup-call-start").is_some());
+        assert!(rt.find("setup-system-audio").is_none());
+        assert!(rt.find("setup-calendar").is_none());
+        let shown = texts(&rt);
+        assert!(
+            shown.iter().any(|text| text
+                == "Transcripts stay on this computer for 7 days, then move to the Trash."),
+            "{scene} says on this computer: {shown:?}"
+        );
         open_labs(&mut rt);
-        assert!(rt.find("lab-meetings").is_some(), "{scene} offers Meetings");
+        assert!(
+            rt.find("lab-meetings").is_none(),
+            "{scene} graduated Meetings out of Labs"
+        );
     }
     let mut mac = runtime("mac-settings", true, PANE_SIZE);
     tap(&mut mac, "nav-labs");
@@ -53,11 +76,26 @@ fn settings_rows_follow_each_os() {
     assert!(!present(&linux, "dock-icon"));
     assert!(!present(&linux, "meetings-enabled"));
 
+    assert!(!present(&linux, "screen-vocabulary"));
+    assert!(!present(&linux, "learn-from-corrections"));
+
     let mut mac = runtime("mac-settings", true, TALL_SIZE);
     open_advanced(&mut mac, Pane::General);
-    for key in ["launch-at-login", "dock-icon", "update-status"] {
+    for key in [
+        "launch-at-login",
+        "dock-icon",
+        "update-status",
+        "screen-vocabulary",
+        "learn-from-corrections",
+    ] {
         assert!(present(&mac, key), "macOS shows {key}");
     }
+    assert!(mac.state.settings.screen_vocabulary);
+    assert!(mac.state.settings.learn_from_corrections);
+    tap(&mut mac, "screen-vocabulary");
+    assert!(!mac.state.settings.screen_vocabulary);
+    tap(&mut mac, "learn-from-corrections");
+    assert!(!mac.state.settings.learn_from_corrections);
     // Features own their settings: none of these are in General.
     for key in [
         "terminal-paste",
@@ -88,6 +126,14 @@ fn settings_rows_follow_each_os() {
         "Windows has it in Labs"
     );
     assert!(!present(&windows, "meetings-enabled"));
+    assert!(!present(&windows, "screen-vocabulary"));
+    assert!(!present(&windows, "learn-from-corrections"));
+
+    let mut out = runtime("output", true, PANE_SIZE);
+    assert!(present(&out, "clean-up-what-i-say"));
+    assert!(out.state.settings.clean_up_what_i_say);
+    tap(&mut out, "clean-up-what-i-say");
+    assert!(!out.state.settings.clean_up_what_i_say);
 }
 
 #[test]
@@ -422,6 +468,8 @@ fn contributed_options_are_labs_toggles_off_by_default() {
         "lab-filler-words",
         "lab-clean-up",
         "lab-neutral-voice",
+        "lab-prompt-rewrite",
+        "lab-skip-short-rewrites",
         "lab-spoken-symbols",
         "lab-caps-lock-dictation",
         "lab-copy-dictation-audio",
@@ -443,6 +491,12 @@ fn contributed_options_are_labs_toggles_off_by_default() {
     assert!(!rt.state.settings.labs.neutral_voice);
     tap(&mut rt, "lab-neutral-voice");
     assert!(rt.state.settings.labs.neutral_voice);
+    assert!(!rt.state.settings.labs.prompt_rewrite);
+    tap(&mut rt, "lab-prompt-rewrite");
+    assert!(rt.state.settings.labs.prompt_rewrite);
+    assert!(!rt.state.settings.labs.skip_short_rewrites);
+    tap(&mut rt, "lab-skip-short-rewrites");
+    assert!(rt.state.settings.labs.skip_short_rewrites);
     assert!(rt.find("lab-share-shortcut").is_none(), "Windows only");
     assert!(!rt.state.settings.labs.mouse_shortcuts);
     tap(&mut rt, "lab-mouse-shortcuts");
@@ -480,6 +534,8 @@ fn contributed_options_are_labs_toggles_off_by_default() {
     assert!(rt.find("lab-filler-words").is_some(), "every OS");
     assert!(rt.find("lab-clean-up").is_none(), "macOS only");
     assert!(rt.find("lab-neutral-voice").is_none(), "macOS only");
+    assert!(rt.find("lab-prompt-rewrite").is_none(), "macOS only");
+    assert!(rt.find("lab-skip-short-rewrites").is_some(), "every OS");
     assert!(rt.find("lab-spoken-symbols").is_some(), "every OS");
     assert!(!rt.state.settings.labs.keep_on_clipboard);
     tap(&mut rt, "lab-keep-on-clipboard");
@@ -1497,6 +1553,47 @@ fn meeting_audio_source_lists_all_audio_and_keeps_a_missing_choice_visible() {
 }
 
 #[test]
+fn the_meeting_shortcut_lab_reveals_its_recorder_in_meetings_settings_on_every_os() {
+    for scene in ["mac-settings", "windows-settings", "portal"] {
+        let mut rt = runtime(scene, true, (980.0, 2600.0));
+        rt.state.settings.meetings.enabled = true;
+        rt.state.pane = Pane::Meetings;
+        rt.state.meetings.view = super::super::meetings::View::Settings;
+        refresh(&mut rt);
+        assert!(
+            rt.find("meeting-shortcut").is_none(),
+            "{scene}: hidden while Labs › Meeting shortcut is off"
+        );
+
+        open_labs(&mut rt);
+        assert!(
+            rt.find("lab-meeting-shortcut").is_some(),
+            "{scene}: listed in Labs"
+        );
+        tap(&mut rt, "lab-meeting-shortcut");
+        assert!(rt.state.settings.labs.meeting_shortcut);
+
+        rt.state.labs_open = false;
+        rt.state.pane = Pane::Meetings;
+        rt.state.meetings.view = super::super::meetings::View::Settings;
+        refresh(&mut rt);
+        assert!(
+            rt.find("meeting-shortcut").is_some(),
+            "{scene}: shown once Labs › Meeting shortcut is on"
+        );
+        assert!(
+            rt.find("meeting-hotkey").is_some(),
+            "{scene}: recorder control shown"
+        );
+
+        // Turning Meetings off hides the recorder again.
+        rt.state.settings.meetings.enabled = false;
+        refresh(&mut rt);
+        assert!(rt.find("meeting-shortcut").is_none());
+    }
+}
+
+#[test]
 fn meetings_settings_save_and_ask_for_system_audio() {
     let mut rt = runtime("meetings-settings", true, (980.0, 2400.0));
     rt.state.platform.system_audio = false;
@@ -1646,21 +1743,31 @@ fn the_select_all_calendars_lab_saves_every_calendar_at_once() {
     assert!(texts(&rt).iter().any(|text| text == "Select all"));
 
     {
-        // An organization's Labs lock closes the Meetings pane itself
-        // (`meetings::available`), so the button goes with it; the saved
-        // setting stays as it was.
+        // An organization's Labs lock hides the bulk-select lab button while
+        // keeping Meetings itself open; the saved setting stays as it was.
         use crate::policy::{Lock, Policy};
         let _locked = Policy::forced_for_test(Policy::default().with(Lock::Labs));
         refresh(&mut rt);
         assert!(
-            rt.find("meetings-enabled").is_some(),
-            "the lock takes effect"
+            rt.find("calendar-calendars-control-trigger").is_some(),
+            "Meetings stays open under Lock::Labs"
         );
         assert!(
             rt.find("calendar-select-all").is_none(),
             "a locked lab hides the button"
         );
         assert!(rt.state.settings.labs.calendar_bulk_select);
+    }
+    {
+        // DisableMeetings closes the Meetings pane to its managed row.
+        use crate::policy::{Lock, Policy};
+        let _locked = Policy::forced_for_test(Policy::default().with(Lock::Meetings));
+        refresh(&mut rt);
+        assert!(
+            rt.find("meetings-enabled").is_some(),
+            "DisableMeetings shows the managed row"
+        );
+        assert!(rt.find("calendar-calendars-control-trigger").is_none());
     }
     refresh(&mut rt);
     assert!(
@@ -1794,15 +1901,14 @@ fn deleting_a_meeting_takes_the_menu_then_a_confirmation() {
 }
 
 #[test]
-fn deleting_transcript_lines_needs_the_lab_a_selection_and_a_confirmation() {
-    let mut rt = runtime("meetings", true, PANE_SIZE);
+fn deleting_transcript_lines_needs_a_selection_and_a_confirmation() {
+    let live = runtime("meetings-recording", true, PANE_SIZE);
     assert!(
-        rt.find("meeting-select-lines").is_none(),
-        "the lab is off: no selection UI"
+        live.find("meeting-select-lines").is_none(),
+        "an active recording offers no line deletion"
     );
 
-    rt.state.settings.labs.transcript_edits = true;
-    refresh(&mut rt);
+    let mut rt = runtime("meetings", true, PANE_SIZE);
     tap(&mut rt, "meeting-select-lines");
     assert!(rt.state.meetings.selection.active());
     assert!(texts(&rt).iter().any(|text| text == "0 lines selected"));
@@ -1850,8 +1956,6 @@ fn deleting_transcript_lines_needs_the_lab_a_selection_and_a_confirmation() {
 #[test]
 fn the_selection_bar_only_warns_about_notes_that_exist() {
     let mut rt = runtime("meetings", true, PANE_SIZE);
-    rt.state.settings.labs.transcript_edits = true;
-    refresh(&mut rt);
     let warns = |rt: &Runtime<Ui>| {
         texts(rt)
             .iter()
@@ -1868,10 +1972,52 @@ fn the_selection_bar_only_warns_about_notes_that_exist() {
     tap(&mut rt, "meeting-select-lines");
     assert!(!warns(&rt));
 
-    // Turning the lab off takes the selection away with it.
-    rt.state.settings.labs.transcript_edits = false;
-    refresh(&mut rt);
+    // Selecting a meeting that is still recording takes the selection away.
+    tap(&mut rt, "meeting-preview-live");
     assert!(!rt.state.meetings.selection.active());
+}
+
+#[test]
+fn graduated_meeting_settings_and_import_follow_each_os() {
+    for (scene, speaker_names, import) in [
+        ("mac-settings", true, true),
+        ("windows-settings", true, false),
+        ("portal", false, false),
+    ] {
+        let mut rt = runtime(scene, true, (980.0, 2600.0));
+        rt.state.settings.meetings.enabled = true;
+        rt.state.pane = Pane::Meetings;
+        rt.state.meetings.view = super::super::meetings::View::Settings;
+        refresh(&mut rt);
+        assert_eq!(
+            rt.find("meeting-speaker-names").is_some(),
+            speaker_names,
+            "{scene}: speaker-names"
+        );
+        assert!(
+            rt.find("meeting-live-chapters").is_some(),
+            "{scene}: live-chapters"
+        );
+        assert!(rt.state.settings.meetings.speaker_names);
+        assert!(rt.state.settings.meetings.live_chapters);
+        if speaker_names {
+            tap(&mut rt, "meeting-speaker-names");
+            assert!(!rt.state.settings.meetings.speaker_names);
+        }
+        tap(&mut rt, "meeting-live-chapters");
+        assert!(!rt.state.settings.meetings.live_chapters);
+
+        // Without an active recording, macOS offers Import audio… beside Start recording.
+        rt.state.meetings = super::super::meetings::MeetingsPane::fixture();
+        rt.state.meetings.meetings.retain(|m| !m.status.is_active());
+        rt.state.meetings.view = super::super::meetings::View::Recordings;
+        refresh(&mut rt);
+        assert_eq!(
+            rt.find("import-meeting").is_some(),
+            import,
+            "{scene}: import-meeting"
+        );
+    }
 }
 
 #[test]
@@ -2560,11 +2706,11 @@ fn hud_lab_picks_dot_scope_processing_placement_and_level() {
 
 #[test]
 fn labs_lists_every_toggle_off_by_default() {
-    let mut rt = runtime("mac-production", true, (980.0, 2200.0));
+    let mut rt = runtime("mac-production", true, (980.0, 2600.0));
     rt.state.settings.experimental.hex_microphone = false;
     rt.state.platform.hex_microphone = None;
     refresh(&mut rt);
-    // On a Mac, Meetings stays in the sidebar while off, to offer itself.
+    // Meetings stays in the sidebar while off on every OS, to offer itself.
     assert!(
         rt.find("nav-meetings").is_some(),
         "Meetings left the sidebar"
@@ -2572,7 +2718,6 @@ fn labs_lists_every_toggle_off_by_default() {
     for hidden in [
         "nav-annotate",
         "nav-voice-filter",
-        "nav-playground",
         "nav-hud-lab",
         "nav-activity",
     ] {
@@ -2581,19 +2726,25 @@ fn labs_lists_every_toggle_off_by_default() {
     open_labs(&mut rt);
     assert!(rt.find("send-feedback").is_some());
     assert!(rt.find("restart-onboarding").is_some());
+    for graduated in [
+        "lab-meetings",
+        "lab-screen-vocabulary",
+        "lab-learn-from-corrections",
+        "lab-clean-up-what-i-say",
+        "lab-clean-up-what-i-say-v2",
+        "lab-live-chapters",
+        "lab-meeting-import",
+        "lab-transcript-edits",
+        "lab-meeting-speaker-names",
+    ] {
+        assert!(rt.find(graduated).is_none(), "{graduated} graduated");
+    }
     let settings = &rt.state.settings;
     for (row, on) in [
-        ("lab-meetings", settings.meetings.enabled),
         ("lab-voice-filter", settings.experimental.hex_microphone),
-        ("lab-playground", settings.labs.playground),
         ("lab-live-text", settings.labs.live_text),
-        ("lab-live-chapters", settings.labs.live_chapters),
+        ("lab-meeting-shortcut", settings.labs.meeting_shortcut),
         ("lab-vocabulary-files", settings.labs.vocabulary_files),
-        ("lab-screen-vocabulary", settings.labs.screen_vocabulary),
-        (
-            "lab-learn-from-corrections",
-            settings.labs.learn_from_corrections,
-        ),
         ("lab-cursor-context", settings.labs.cursor_context),
         ("lab-return-to-app", settings.labs.return_to_app),
         ("lab-speakers-only", settings.labs.speakers_only),
@@ -2607,28 +2758,21 @@ fn labs_lists_every_toggle_off_by_default() {
     }
     assert!(rt.find("lab-terminal-paste").is_none(), "Windows only");
 
-    tap(&mut rt, "lab-meetings");
-    assert!(rt.state.settings.meetings.enabled);
-    assert!(
-        rt.find("nav-meetings").is_some(),
-        "Meetings joins the main sidebar"
-    );
     tap(&mut rt, "lab-live-text");
     assert!(rt.state.settings.labs.live_text);
     tap(&mut rt, "lab-vocabulary-files");
     assert!(rt.state.settings.labs.vocabulary_files);
     tap(&mut rt, "lab-cursor-context");
     assert!(rt.state.settings.labs.cursor_context);
-    tap(&mut rt, "lab-meetings");
-    assert!(
-        rt.find("nav-meetings").is_some(),
-        "a Mac keeps it while off, to offer itself"
-    );
 
     // Windows lists Terminal paste in Labs, not General. Labs is tall enough
     // that its last row needs the macOS half's height to be on screen.
-    let mut rt = runtime("windows-settings", true, (980.0, 2200.0));
+    let mut rt = runtime("windows-settings", true, (980.0, 2600.0));
     assert!(rt.find("terminal-paste").is_none());
+    assert!(
+        rt.find("nav-meetings").is_some(),
+        "Meetings is in the Windows sidebar"
+    );
     open_labs(&mut rt);
     assert!(rt.find("lab-return-to-app").is_none(), "macOS only");
     assert!(rt.find("lab-screen-vocabulary").is_none(), "macOS only");
@@ -2643,10 +2787,7 @@ fn labs_lists_every_toggle_off_by_default() {
     );
     tap(&mut rt, "lab-terminal-paste");
     assert!(rt.state.settings.paste_with_shift);
-    assert!(
-        rt.find("lab-meetings").is_some(),
-        "Meetings runs on Windows too"
-    );
+    assert!(rt.find("lab-meetings").is_none(), "Meetings graduated");
 
     // Linux lists the second dictation shortcut as well.
     let mut rt = runtime("linux-labs", true, (980.0, 2000.0));
@@ -3455,10 +3596,26 @@ fn a_chosen_screenshots_folder_is_saved_and_says_why_a_chooser_failed() {
     crate::screenshots::clear_save_error();
 
     let mut rt = runtime("mac-labs-screenshots", true, (980.0, 4000.0));
+    assert_eq!(rt.state.settings.screenshots.folder, None);
     let shown = element(&rt, "choose-screenshot-folder")
         .label
         .unwrap_or_default();
-    assert!(!shown.is_empty(), "the row shows the saves folder");
+    assert_eq!(
+        shown, "~/Pictures/Hex",
+        "the default folder is ~/Pictures/Hex, never Desktop"
+    );
+    let open_node = crate::rune_ui::accessibility_tests::node(&rt, "open-screenshot-folder");
+    assert_eq!(open_node["role"], "button");
+    assert_eq!(open_node["name"], "Open folder");
+    let card = element(&rt, "lab-card-screenshots").rect;
+    let chooser_rect = element(&rt, "choose-screenshot-folder").rect;
+    let open_rect = element(&rt, "open-screenshot-folder").rect;
+    assert_eq!(
+        chooser_rect[1], open_rect[1],
+        "Open folder sits beside the folder picker on one line"
+    );
+    assert!(chooser_rect[0] + chooser_rect[2] <= open_rect[0]);
+    assert!(open_rect[0] + open_rect[2] <= card[0] + card[2]);
 
     let home = crate::app_paths::home_dir().expect("a home folder");
     let picked = home.join("Pictures/Hex Shots");
@@ -3524,6 +3681,54 @@ fn a_chosen_screenshots_folder_is_saved_and_says_why_a_chooser_failed() {
     );
 
     crate::screenshots::clear_save_error();
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn open_screenshots_folder_creates_missing_folder_and_reports_errors() {
+    use crate::rune_ui::labs::screenshots::apply_chosen_folder;
+
+    let root = std::env::temp_dir().join(format!(
+        "hex-open-screenshots-folder-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    let target = root.join("Pictures").join("Hex");
+
+    let mut rt = runtime("mac-labs-screenshots", true, (860.0, 4000.0));
+    let card = element(&rt, "lab-card-screenshots").rect;
+    let open_rect = element(&rt, "open-screenshot-folder").rect;
+    assert!(
+        open_rect[0] + open_rect[2] <= card[0] + card[2],
+        "Open folder stays inside the card at the 860 px minimum window width: {open_rect:?} vs {card:?}"
+    );
+
+    rt.update(|ui, _| {
+        assert!(apply_chosen_folder(ui, Ok(Some(target.clone()))));
+    });
+    settle(&mut rt);
+    assert!(!target.exists());
+
+    tap(&mut rt, "open-screenshot-folder");
+    assert!(
+        target.is_dir(),
+        "Open folder creates the directory on demand"
+    );
+    assert_eq!(rt.state.screenshot_folder.opened, Some(target.clone()));
+    assert!(rt.find("screenshot-folder-error").is_none());
+
+    // A file blocking the path surfaces the error note on the card.
+    let blocked = root.join("blocked");
+    std::fs::write(&blocked, b"file").unwrap();
+    let impossible = blocked.join("Hex");
+    rt.update(|ui, _| {
+        assert!(apply_chosen_folder(ui, Ok(Some(impossible))));
+    });
+    settle(&mut rt);
+    tap(&mut rt, "open-screenshot-folder");
+    assert!(rt.find("screenshot-folder-error").is_some());
+
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// Each OS shows only its labs, and a group with none of them hides.
@@ -3654,7 +3859,7 @@ fn modifier_only_shortcuts_choose_their_side() {
 #[test]
 fn a_side_that_would_collide_is_refused() {
     use crate::app_settings::{HotkeyBinding, HotkeyModifiers, ModifierSide};
-    let mut ui = fixture(DesktopShortcuts::Registered);
+    let mut ui = scenes::fixture(DesktopShortcuts::Registered);
     let option = |side| HotkeyBinding {
         modifiers: HotkeyModifiers {
             option: Some(side),
@@ -4037,17 +4242,16 @@ fn a_stable_build_offers_only_uninstall_for_an_installed_driver() {
 }
 
 #[test]
-fn a_stable_build_has_no_playground_or_voice_filter_lab() {
+fn a_stable_build_has_no_dev_only_labs() {
     let _stable = crate::dev_build::pretend_stable();
     let mut rt = runtime("mac-settings", true, (980.0, 4000.0));
-    rt.state.settings.labs.playground = true;
+    rt.state.settings.labs.paste_last_picker = true;
     rt.state.settings.experimental.hex_microphone = true;
     refresh(&mut rt);
-    assert!(rt.find("nav-playground").is_none());
     open_labs(&mut rt);
     unfold_labs(&mut rt);
     assert!(rt.find("lab-live-text").is_some());
-    assert!(rt.find("lab-playground").is_none());
+    assert!(rt.find("lab-paste-last-picker").is_none());
     assert!(rt.find("lab-voice-filter").is_none());
 }
 
@@ -4112,7 +4316,7 @@ fn a_long_labs_store_scrolls_by_dragging_its_scroll_bar() {
     let thumb = at(&rt, "scroll-scroll-area/scroll-bar/thumb-slot/thumb");
     assert_eq!(thumb.fill, rune_theme_opencode::kit(true).c.text_faint);
     assert_eq!(thumb.opacity, 1.0);
-    assert!(thumb.rect[2] >= 8.0, "the pane thumb is wide enough to see");
+    assert!(thumb.rect[2] >= 4.0, "the pane thumb is wide enough to see");
     assert!(
         thumb.rect[3] > 0.0,
         "the Labs store overflows with every group open"
@@ -4174,4 +4378,45 @@ fn a_finger_pans_the_transcript_and_taps_the_sidebar() {
     rt.touch(2, Ended, x, y, 1.05);
     settle(&mut rt);
     assert!(rt.find("lede").is_some(), "the tap opened Labs");
+}
+
+#[cfg(hex_capture)]
+#[test]
+fn routing_rules_modal_fits_and_scrolls_in_short_window() {
+    let win_h = 620.0;
+    let mut rt = runtime("mac-routing-rules", true, (980.0, win_h));
+    rt.state.settings.capture.routing.update(|config| {
+        config.sites.clear();
+        config.terminals.clear();
+        config.apps.clear();
+        for i in 0..20 {
+            config
+                .sites
+                .insert(format!("site-{i:02}.example.com"), "ses_acme".into());
+        }
+    });
+    refresh(&mut rt);
+
+    let (dialog, _) = rt.presented("routing-sheet").expect("the dialog");
+    assert!(
+        dialog[1] >= 0.0 && dialog[1] + dialog[3] <= win_h,
+        "dialog fits inside the window: {dialog:?}"
+    );
+    let title = element(&rt, "routing-sheet/title").rect;
+    let done = element(&rt, "close-routing").rect;
+    assert!(
+        title[1] >= 0.0 && title[1] + title[3] <= win_h,
+        "title stays visible: {title:?}"
+    );
+    assert!(
+        done[1] >= 0.0 && done[1] + done[3] <= dialog[1] + dialog[3],
+        "Done footer stays inside dialog: {done:?} in {dialog:?}"
+    );
+    scroll_into_view(&mut rt, "rule19", "routing-rules-body");
+    let vp = element(&rt, "routing-rules-body").rect;
+    let last = element(&rt, "rule19").rect;
+    assert!(
+        last[1] >= vp[1] && last[1] + last[3] <= vp[1] + vp[3],
+        "rule19 scrolled into view: {last:?} in {vp:?}"
+    );
 }

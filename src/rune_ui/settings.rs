@@ -845,7 +845,7 @@ pub(super) fn poll_input_sources(ui: &mut Ui, clock: f64) -> bool {
     }
     if ui.pane != super::Pane::General
         || !ui.live()
-        || !ui.window.as_ref().is_some_and(rune::AppHandle::is_visible)
+        || !ui.is_on_screen()
         || clock < ui.input_sources_listed_at + 2.0
     {
         return false;
@@ -990,6 +990,7 @@ pub(super) fn hotkey_key(target: ShortcutTarget) -> &'static str {
         ShortcutTarget::CaptureReplay => "capture-replay-hotkey",
         ShortcutTarget::SecondDictation => "second-dictation-hotkey",
         ShortcutTarget::ModelSwitch => "model-switch-hotkey",
+        ShortcutTarget::Meeting => "meeting-hotkey",
         // Settings keeps at most four rows, so every one has its own key.
         #[cfg(target_os = "macos")]
         ShortcutTarget::ExtraDictation(index) => EXTRA_HOTKEY_KEYS
@@ -1358,6 +1359,39 @@ mod erase_tests {
         record(&mut ui, ShortcutTarget::PasteLast, Ok(chord.clone()));
         assert_eq!(ui.settings.paste_last_hotkey, Some(chord));
     }
+
+    #[test]
+    fn meeting_shortcut_requires_a_key_saves_and_clears_on_plain_erase() {
+        let mut ui = recording(ShortcutTarget::Meeting);
+        ui.settings.labs.meeting_shortcut = true;
+        record(
+            &mut ui,
+            ShortcutTarget::Meeting,
+            Ok(HotkeyBinding {
+                modifiers: HotkeyModifiers::control_option(),
+                key: None,
+            }),
+        );
+        assert_eq!(ui.settings.meetings.hotkey, None);
+
+        let chord = HotkeyBinding {
+            modifiers: HotkeyModifiers::control_option(),
+            key: Some(crate::app_settings::HotkeyKey {
+                code: 46,
+                label: "f12".into(),
+            }),
+        };
+        record(&mut ui, ShortcutTarget::Meeting, Ok(chord.clone()));
+        assert_eq!(ui.settings.meetings.hotkey, Some(chord));
+
+        begin_capture(&mut ui, ShortcutTarget::Meeting);
+        record(
+            &mut ui,
+            ShortcutTarget::Meeting,
+            Ok(erase(HotkeyModifiers::default())),
+        );
+        assert_eq!(ui.settings.meetings.hotkey, None);
+    }
 }
 
 #[cfg(test)]
@@ -1373,5 +1407,39 @@ mod gnome_keys_tests {
         assert!(!gnome_keeps("Ctrl+Alt+Space"));
         assert!(!gnome_keeps("F9"));
         assert!(!gnome_keeps("Super+D"));
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod windows_special_keys_tests {
+    use super::*;
+
+    #[test]
+    fn recorder_accepts_caps_lock_without_the_special_keys_lab() {
+        let mut settings = AppSettings::default();
+        assert!(!settings.labs.standalone_special_keys);
+        for name in ["capslock", "insert", "home", "end", "pageup", "pagedown"] {
+            let binding = HotkeyBinding {
+                modifiers: Default::default(),
+                key: Some(HotkeyKey::named(name)),
+            };
+            let expected = if name == "capslock" {
+                Ok(())
+            } else {
+                Err(tr("Add a modifier"))
+            };
+            assert_eq!(
+                validate(&settings, ShortcutTarget::Dictation, &binding),
+                expected,
+                "{name}"
+            );
+            settings.labs.standalone_special_keys = true;
+            assert_eq!(
+                validate(&settings, ShortcutTarget::Dictation, &binding),
+                Ok(()),
+                "{name}"
+            );
+            settings.labs.standalone_special_keys = false;
+        }
     }
 }

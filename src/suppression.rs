@@ -146,6 +146,7 @@ unsafe extern "C" {
     fn CFRunLoopTimerInvalidate(timer: *mut c_void);
     fn CFAbsoluteTimeGetCurrent() -> f64;
     fn CFMachPortIsValid(port: *mut c_void) -> u8;
+    fn CFMachPortInvalidate(port: *mut c_void);
     fn CFRelease(value: *const c_void);
     static kCFRunLoopCommonModes: *const c_void;
 }
@@ -678,8 +679,10 @@ unsafe extern "C" fn event_callback(
     ) {
         // The key and modifier taps share this callback.
         reenable_disabled_taps(context, event_type, "session");
-        // A middle-button release may have gone missing with the tap.
+        // A middle-button or screenshot release may have gone missing with the tap.
         crate::middle_mouse_dictation::reset();
+        #[cfg(hex_capture)]
+        crate::screenshots::reset_tap();
         send_input(context, InputEvent::TapDisabled, CaptureInstant::ZERO);
         return event;
     }
@@ -917,17 +920,28 @@ fn list_takes_keys(capture_on: bool, open: bool, suspended: bool) -> bool {
 /// and Escape and Space while its picker shows.
 #[cfg(hex_capture)]
 fn screenshot_tap(event_type: u32, event: EventRef) -> crate::screenshots::Take {
+    if event_type == EVENT_FLAGS_CHANGED {
+        // SAFETY: CoreGraphics supplied a valid flags-changed event.
+        let flags = crate::app_settings::normalized_modifier_flags(
+            unsafe { CGEventGetFlags(event) },
+            physical_keys::snapshot(),
+        );
+        crate::screenshots::modifiers(flags);
+        return crate::screenshots::Take::No;
+    }
     if !matches!(event_type, EVENT_KEY_DOWN | EVENT_KEY_UP) {
         return crate::screenshots::Take::No;
     }
     // SAFETY: CoreGraphics supplied a valid keyboard event.
-    let (code, repeat, flags) = unsafe {
+    let (code, repeat, raw_flags) = unsafe {
         (
             CGEventGetIntegerValueField(event, KEYBOARD_EVENT_KEYCODE) as u16,
             CGEventGetIntegerValueField(event, KEYBOARD_EVENT_AUTOREPEAT) != 0,
             CGEventGetFlags(event),
         )
     };
+    let flags =
+        crate::app_settings::normalized_modifier_flags(raw_flags, physical_keys::snapshot());
     crate::screenshots::key(crate::screenshots::Key {
         code,
         down: event_type == EVENT_KEY_DOWN,
@@ -1293,6 +1307,23 @@ fn model_switch_action(input: InputEvent, hotkeys: RuntimeHotkeys) -> Option<Hot
         .model_switch
         .filter(|binding| binding.matches_key_press(code, flags))
         .map(|_| HotkeyAction::ModelSwitch)
+}
+
+/// Labs › Meeting shortcut, matched like Paste Last: its press is Hex's and
+/// toggles meeting recording.
+fn meeting_action(input: InputEvent, hotkeys: RuntimeHotkeys) -> Option<HotkeyAction> {
+    let InputEvent::Key {
+        code,
+        down: true,
+        flags,
+    } = input
+    else {
+        return None;
+    };
+    hotkeys
+        .meeting
+        .filter(|binding| binding.matches_key_press(code, flags))
+        .map(|_| HotkeyAction::Meeting)
 }
 
 #[cfg(test)]

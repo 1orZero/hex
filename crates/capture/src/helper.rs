@@ -15,15 +15,16 @@ use serde::Deserialize;
 use crate::model::{RgbaFrame, TranscriptData, TranscriptSegment, WordTiming};
 
 pub fn path() -> Result<PathBuf> {
-    if let Some(path) = std::env::var_os("SCRAWL_HELPER") {
+    if let Some(path) = std::env::var_os("HEX_HELPER").or_else(|| std::env::var_os("SCRAWL_HELPER"))
+    {
         return Ok(PathBuf::from(path));
     }
-    let raw_exe = std::env::current_exe().context("Could not locate scrawl")?;
+    let raw_exe = std::env::current_exe().context("Could not locate Hex")?;
     let exe = std::fs::canonicalize(&raw_exe).unwrap_or(raw_exe);
     helper_dirs(&exe)
         .map(|dir| dir.join("scrawl-helper"))
         .find(|path| path.is_file())
-        .context("scrawl-helper is missing; rebuild Scrawl")
+        .context("scrawl-helper is missing; rebuild Hex")
 }
 
 /// Where a helper can sit: beside the executable, one level up from `target/*/deps` for tests,
@@ -37,10 +38,13 @@ fn helper_dirs(exe: &Path) -> impl Iterator<Item = &Path> {
 }
 
 pub fn ui_path() -> Result<PathBuf> {
-    if let Some(path) = std::env::var_os("SCRAWL_UI_HELPER") {
+    if let Some(path) =
+        std::env::var_os("HEX_UI_HELPER").or_else(|| std::env::var_os("SCRAWL_UI_HELPER"))
+    {
         return Ok(PathBuf::from(path));
     }
-    if let Some(helper) = std::env::var_os("SCRAWL_HELPER")
+    if let Some(helper) =
+        std::env::var_os("HEX_HELPER").or_else(|| std::env::var_os("SCRAWL_HELPER"))
         && let Some(parent) = Path::new(&helper).parent()
     {
         let sibling = parent.join("scrawl-ui-helper");
@@ -48,12 +52,12 @@ pub fn ui_path() -> Result<PathBuf> {
             return Ok(sibling);
         }
     }
-    let raw_exe = std::env::current_exe().context("Could not locate scrawl")?;
+    let raw_exe = std::env::current_exe().context("Could not locate Hex")?;
     let exe = std::fs::canonicalize(&raw_exe).unwrap_or(raw_exe);
     helper_dirs(&exe)
         .map(|dir| dir.join("scrawl-ui-helper"))
         .find(|path| path.is_file())
-        .context("scrawl-ui-helper is missing; rebuild Scrawl")
+        .context("scrawl-ui-helper is missing; rebuild Hex")
 }
 
 /// Runs a helper command to completion and parses its JSON output.
@@ -451,19 +455,10 @@ pub struct MuxAudio<'a> {
 }
 
 /// `movie`'s video copied into `out` (an `.mp4`) with `audio` mixed into one AAC track,
-/// trimmed to the movie. Runs at utility priority.
+/// trimmed to the movie. Runs at normal priority because the user waits for the recording card.
 pub fn mux(movie: &Path, audio: &[MuxAudio<'_>], out: &Path) -> Result<()> {
-    let helper = path()?;
     let offsets: Vec<String> = audio.iter().map(|a| a.offset_ms.to_string()).collect();
-    let mut args = vec![
-        os("-c"),
-        os("utility"),
-        helper.as_os_str(),
-        os("mux"),
-        movie.as_os_str(),
-        os("--out"),
-        out.as_os_str(),
-    ];
+    let mut args = vec![os("mux"), movie.as_os_str(), os("--out"), out.as_os_str()];
     for (input, offset) in audio.iter().zip(&offsets) {
         args.extend([
             os("--audio"),
@@ -472,11 +467,7 @@ pub fn mux(movie: &Path, audio: &[MuxAudio<'_>], out: &Path) -> Result<()> {
             os(offset),
         ]);
     }
-    let _: serde_json::Value = run_program(
-        Path::new("/usr/sbin/taskpolicy"),
-        &args,
-        Duration::from_secs(600),
-    )?;
+    let _: serde_json::Value = run(&args, Duration::from_secs(600))?;
     Ok(())
 }
 

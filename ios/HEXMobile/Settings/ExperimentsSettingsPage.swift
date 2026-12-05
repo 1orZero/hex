@@ -254,7 +254,7 @@ struct ExperimentsSettingsPage: View {
 
             if adaptiveTouchOn {
                 Text(adaptiveTouchStatusText)
-                    .font(.system(size: 12))
+                    .font(.footnote)
                     .foregroundStyle(HexTheme.textMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
@@ -267,7 +267,7 @@ struct ExperimentsSettingsPage: View {
                     confirmingTouchReset = true
                 } label: {
                     Text("Reset touch learning")
-                        .font(.system(size: 15, weight: .regular))
+                        .font(.body)
                         .foregroundStyle(HexTheme.danger)
                         .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
                         .padding(.horizontal, 16)
@@ -288,6 +288,22 @@ struct ExperimentsSettingsPage: View {
                 title: String(localized: "Two-thumb selection"),
                 detail: String(localized: "On the space bar trackpad, a second thumb selects text"),
                 isOn: keyboardBinding(\.twoThumbSelection)
+            )
+
+            SettingsDivider()
+
+            SettingsToggleRow(
+                title: String(localized: "Trackpad haptics"),
+                detail: String(localized: "On the space bar trackpad, ticks at words, lines, and edges"),
+                isOn: keyboardBinding(\.trackpadHaptics)
+            )
+
+            SettingsDivider()
+
+            SettingsToggleRow(
+                title: String(localized: "Steadier key haptics"),
+                detail: String(localized: "A different way to play key taps. Try it if taps drop while you type fast."),
+                isOn: keyboardBinding(\.coreHapticsKeyTicks)
             )
 
             SettingsDivider()

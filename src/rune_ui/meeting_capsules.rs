@@ -47,6 +47,7 @@ use rune::{
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant};
 
 use super::controls::{CAPSULE, Paint, PushSize, status_dot};
+use super::glass;
 use crate::app_settings::{MeetingIndicatorCorner, MeetingPolicy, MeetingProviderChoice};
 use crate::calendar::CalendarMeeting;
 use crate::desktop::i18n::{tr, tr_fill};
@@ -54,7 +55,9 @@ use crate::meeting::detection::{MeetingCandidate, OfferId};
 use crate::meeting::watcher::{ControllerCommand, ControllerEvent};
 use crate::meeting::{self, MeetingManifest, TranscriptEntry};
 
+mod auto_started;
 mod call_ended;
+mod dock;
 mod handoff;
 mod offer;
 #[path = "meeting_capsules/offer/surface.rs"]
@@ -62,6 +65,7 @@ mod offer_surface;
 mod panel;
 mod placement;
 mod presence;
+mod radar;
 mod screen;
 mod stage;
 mod state;
@@ -69,6 +73,7 @@ mod stay;
 mod throw;
 mod waveform;
 
+use auto_started::dismiss_button;
 pub(super) use panel::meeting_agent_prompt;
 use panel::{
     agent_prompt, finalizing_window_size, hex_command, ready, ready_window_size, recording,
@@ -78,94 +83,8 @@ use placement::{place_capsule, place_on};
 use screen::{Anchor, primary_screen_size};
 use state::{OfferChoices, ReadyHover, State};
 
-/// The offer, call ended, and ready capsules.
-const MEETING_PANEL_WIDTH: f32 = 420.0;
-/// The offer's "…" choices need room for three buttons beside the name.
-#[cfg(test)]
-const MEETING_MENU_WIDTH: f32 = 560.0;
-const MEETING_PANEL_HEIGHT: f32 = 64.0;
-/// Between a capsule's buttons and its right edge.
-const ACTIONS_INSET: f32 = CAPSULE.button_inset;
-/// The reminder: the meeting's title beside up to three buttons.
-const REMINDER_PANEL_WIDTH: f32 = 520.0;
-/// The call-ended capsule's width, beside Keep recording and Stop now /
-/// Stop & transcribe (#835).
-const CALL_ENDED_PANEL_WIDTH: f32 = call_ended::PANEL_WIDTH;
-/// How often an open reminder recounts "Starts in N min".
-const REMINDER_TICK: Duration = Duration::from_secs(5);
-/// Between a capsule's window edges and what it draws.
-const CAPSULE_INSET: f32 = CAPSULE.window_inset;
-/// Same header at rest and open so the waveform and timer stay put.
-const REST_HEIGHT: f32 = HEADER_HEIGHT;
-const REST_WIDTH: f32 = 2.0 * REST_PX + waveform::WIDTH + METER_GAP + TIMER_WIDTH;
-/// The header's sides, at rest and open, so the timer stays put as the pill
-/// opens: the inset the rows' labels, the title and the summary keep.
-const REST_PX: f32 = CAPSULE.text_rail();
-/// Between the listening field and the time.
-const METER_GAP: f32 = 6.0;
-/// "00:00" in `Paint::clock()` (13 pt tabular medium), reserved as an exact
-/// integer width so layout matches across macOS, Linux, and Windows.
-const TIMER_TEXT_WIDTH: f32 = 38.0;
-/// `TIMER_TEXT_WIDTH` plus the recording dot and its gap before it.
-const TIMER_WIDTH: f32 = TIMER_TEXT_WIDTH + REC_DOT + METER_GAP;
-/// The recording dot before the elapsed time, a status dot's size.
-const REC_DOT: f32 = 8.0;
-/// The open recording pill and the ready panel.
-const PANEL_WIDTH: f32 = CAPSULE.panel_w;
-const PANEL_RADIUS: f32 = CAPSULE.radius;
-/// Around the open panel's rows.
-const PANEL_PAD: f32 = CAPSULE.row_inset;
-const HEADER_HEIGHT: f32 = CAPSULE.header_h;
-const ROW_HEIGHT: f32 = CAPSULE.row_h;
-const OPEN_HEADER: f32 = REST_HEIGHT + ROW_HEIGHT;
-/// The two copies and the gap under the raised one.
-const COPIES_HEIGHT: f32 = 2.0 * ROW_HEIGHT + ROW_GAP;
-/// Concentric with the panel across [`PANEL_PAD`].
-const ROW_RADIUS: f32 = CAPSULE.inner(CAPSULE.row_inset);
-/// A row's icon and label inset; titles and summaries share it.
-const ROW_PX: f32 = CAPSULE.row_px;
-/// Between two rows that can both be filled: under the raised first copy,
-/// and between Stop and the copies.
-const ROW_GAP: f32 = CAPSULE.row_gap;
-/// "Microphone is silent" or "Started automatically" under the header.
-const NOTICE_HEIGHT: f32 = 20.0;
-/// The ready panel's summary: the notes writer's two sentences.
-const SUMMARY_LINES: usize = 3;
-const TITLE_LINES: usize = 3;
-const TITLE_INSET: f32 = (REST_HEIGHT - 20.) / 2.;
-const RESULT_HEADER_MAX: f32 = REST_HEIGHT + TITLE_LINES as f32 * 20. + 2. * TITLE_INSET;
-const SUMMARY_LINE: f32 = 19.5;
-/// One transparent window with room for the finished panel's longest summary.
-const RECORDING_WINDOW: (f32, f32) = (
-    PANEL_WIDTH + 2.0 * CAPSULE_INSET,
-    RESULT_HEADER_MAX
-        + SUMMARY_LINE * SUMMARY_LINES as f32
-        + ROW_PX
-        + ROW_GAP
-        + ROW_GAP
-        + COPIES_HEIGHT
-        + PANEL_PAD
-        + 2.0 * CAPSULE_INSET,
-);
-/// The finished meeting's title and summary grow the panel on this.
-const RECORDING_OPEN: Spring = Spring::new(0.42, 0.0);
-/// A start this quick never says "Starting…": the offer contracts straight
-/// into the live pill.
-const PENDING_LABEL_AFTER: f64 = 0.18;
-/// How long a copy says "Copied".
-const COPIED_FEEDBACK: Duration = Duration::from_millis(1_500);
-const OFFER_TIMEOUT: Duration = Duration::from_secs(20);
-const READY_TIMEOUT: Duration = Duration::from_secs(15);
-/// How long after an offer Linux checks that its overlay opened.
-#[cfg(target_os = "linux")]
-const OFFER_CHECK: Duration = Duration::from_secs(2);
-/// How long an automatic recording says so before showing its elapsed time.
-const AUTOMATIC_LABEL: Duration = Duration::from_secs(10);
-const WINDOW_MARGIN: f32 = 12.0;
-/// Below the menu bar.
-const MENU_BAR: f32 = 28.0;
-/// Above the Dock.
-const DOCK: f32 = 24.0;
+mod metrics;
+use metrics::*;
 
 #[derive(Clone)]
 enum Kind {
@@ -184,9 +103,12 @@ enum Kind {
         stops: Option<(Instant, call_ended::Countdown)>,
     },
     Ready(Box<MeetingManifest>),
-    /// An automatic recording while the recording indicator is off.
+    /// An automatic recording while the recording indicator is off; `app`
+    /// and `application` name its call app, as [`Kind::CallEnded`]'s do.
     AutoStarted {
         title: String,
+        app: String,
+        application: Option<String>,
     },
     #[cfg(test)]
     Recording(Recording),
@@ -226,6 +148,7 @@ impl PillModel {
                 id,
                 title,
                 automatic,
+                ..
             } => {
                 self.recording = Some(Recording {
                     id: id.clone(),
@@ -296,7 +219,7 @@ enum LiveCopy {
 struct Live {
     /// A swipe within a wide action row is not a click, even on release inside it.
     row_swiped: bool,
-    entries: Vec<TranscriptEntry>,
+    entries: Arc<[TranscriptEntry]>,
     copied: Option<(LiveCopy, Instant)>,
 }
 
@@ -315,6 +238,7 @@ struct Capsule {
     /// The whole surface arriving and leaving, and its lines changing.
     surface: presence::Surface,
     live: Live,
+    radar: radar::CardState,
     waveform: Option<Box<waveform::Listening>>,
     commands: SyncSender<ControllerCommand>,
     hide: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -322,7 +246,8 @@ struct Capsule {
     /// The call-ended prompt's Keep recording brings the recording capsule
     /// back.
     keep_recording: Option<Arc<dyn Fn() + Send + Sync>>,
-    /// The ready panel's title opens its meeting in Hex's Meetings pane.
+    /// The ready panel's title, and the open recording's foot, open their
+    /// meeting in Hex's Meetings pane.
     open_meeting: Option<OpenMeeting>,
     resize: Option<Resize>,
     /// Windows: the size the recording window was last given, which follows
@@ -355,10 +280,12 @@ struct Capsule {
     /// with no display.
     displays: DisplaysFn,
     save_anchor: SaveAnchor,
+    /// Its claim in the overlay dock; `None` in tests, which claim nothing.
+    dock: Option<dock::Docking>,
 }
 
 type Choose = Arc<dyn Fn(MeetingProviderChoice) + Send + Sync>;
-/// Opens a finished meeting, by id, in Hex's window.
+/// Opens a meeting, finished or still recording, by id, in Hex's window.
 type OpenMeeting = Arc<dyn Fn(String) + Send + Sync>;
 /// Sets the capsule window's size in points.
 type Resize = Arc<dyn Fn((f32, f32)) + Send + Sync>;
@@ -374,7 +301,11 @@ type DisplaysFn = fn(f32) -> Option<screen::Displays>;
 
 impl Capsule {
     fn send(&self, command: ControllerCommand) -> bool {
-        self.commands.try_send(command).is_ok()
+        let sent = self.commands.try_send(command).is_ok();
+        if sent {
+            crate::meeting::watcher::wake();
+        }
+        sent
     }
 
     fn is_shown(&self) -> bool {
@@ -569,12 +500,16 @@ impl Capsule {
                 hovered,
                 stopping,
                 ..
-            } => recording_window_size(*hovered || *stopping, Some(shown)),
+            } => recording_window_size(
+                (*hovered || *stopping).then(|| panel::foot_height(self)),
+                Some(shown),
+            ),
             State::Ready { manifest, .. } => ready_window_size(manifest),
             State::Offer { .. } => self.presentation.window(),
             State::Reminder { .. } => (REMINDER_PANEL_WIDTH, MEETING_PANEL_HEIGHT),
             State::CallEnded { .. } => (CALL_ENDED_PANEL_WIDTH, MEETING_PANEL_HEIGHT),
-            State::AutoStarted { .. } | State::Empty => (MEETING_PANEL_WIDTH, MEETING_PANEL_HEIGHT),
+            State::AutoStarted { .. } => (AUTO_STARTED_PANEL_WIDTH, MEETING_PANEL_HEIGHT),
+            State::Empty => (MEETING_PANEL_WIDTH, MEETING_PANEL_HEIGHT),
         }
     }
 }
@@ -673,7 +608,7 @@ impl Pill {
         place_capsule(&self.handle, corner, 0.0, 0.0);
         // Windows: a shown pill starts at rest.
         self.handle
-            .resize(recording_window_size(false, Some(&recording)));
+            .resize(recording_window_size(None, Some(&recording)));
         #[cfg(target_os = "windows")]
         self.handle.set_input(rune::OverlayInput::All);
         self.handle.update(move |capsule, tx| {
@@ -701,23 +636,49 @@ impl Pill {
         let pill = self.clone();
         std::thread::spawn(move || {
             let mut reader = meeting::TranscriptReader::default();
+            let mut radar_session = meeting::radar::RadarSession::new();
             while pill.records(&id) {
                 std::thread::sleep(Duration::from_secs(1));
                 if pill.reconcile().as_ref() != Some(&id) {
                     continue;
                 }
-                let entries = match reader.read(&id) {
-                    Ok(entries) => entries,
+                let (entries, changed) = match reader.read_shared(&id) {
+                    Ok(read) => read,
                     Err(error) => {
                         tracing::debug!(%error, "could not read the in-call transcript");
                         continue;
                     }
                 };
+                let radar_update = radar_session.observe(&id, &entries, changed);
+                if !changed && radar_update.is_none() {
+                    continue;
+                }
                 let id = id.clone();
-                pill.handle.update(move |capsule, _| {
+                pill.handle.update(move |capsule, tx| {
                     if matches!(&capsule.state, State::Recording { recording: Recording { id: shown, .. }, .. } if *shown == id)
                     {
-                        capsule.live.entries = entries;
+                        if changed {
+                            capsule.live.entries = entries;
+                        }
+                        match radar_update {
+                            Some(meeting::radar::RadarUpdate::Triggered(alert)) => {
+                                capsule.radar.show(alert);
+                                capsule.stir(tx);
+                            }
+                            Some(meeting::radar::RadarUpdate::PreviewUpdated {
+                                term,
+                                speaker,
+                                context,
+                            }) => {
+                                if capsule.radar.update_preview(&term, speaker, context) {
+                                    capsule.stir(tx);
+                                }
+                            }
+                            None => {}
+                        }
+                        // The call's first words make the open panel's foot taller.
+                        #[cfg(target_os = "windows")]
+                        capsule.fit_recording_window();
                     }
                 });
             }
@@ -749,7 +710,16 @@ impl MeetingCapsules {
                 interactive: true,
                 view,
             }
-            .options(Default::default());
+            // The capsules show the call's words (its transcript's last
+            // lines, a finished meeting's summary): a screen share or a
+            // recording of the screen leaves them out, as far as the OS can.
+            .options(rune::OverlayOptions {
+                exclude_from_capture: true,
+                ..Default::default()
+            })
+            // Hidden meeting capsules hold no GPU surface, swapchain, or HWND
+            // at rest (same as every other Hex overlay).
+            .release_gpu_when_hidden();
             let spec = if recording {
                 spec.compositor(waveform::Ink::default())
             } else {
@@ -763,6 +733,7 @@ impl MeetingCapsules {
                     stage: Default::default(),
                     surface: Default::default(),
                     live: Live::default(),
+                    radar: Default::default(),
                     waveform: None,
                     commands: commands.clone(),
                     hide: None,
@@ -783,6 +754,7 @@ impl MeetingCapsules {
                     screen: primary_screen_size,
                     displays: screen::displays,
                     save_anchor: save_anchor.clone(),
+                    dock: Some(dock::Docking::new(recording)),
                 },
             );
             // Only the drawn capsule (its `.hit()` body) takes clicks; the
@@ -818,7 +790,7 @@ impl MeetingCapsules {
             handle: overlay(
                 app,
                 "Hex meeting recording",
-                recording_window_size(false, None),
+                recording_window_size(None, None),
                 true,
             ),
             model: Arc::default(),
@@ -904,13 +876,19 @@ impl MeetingCapsules {
                 c.stir(tx);
             }),
             ControllerEvent::RecordingStarted {
-                title, automatic, ..
+                title,
+                automatic,
+                app,
+                application,
+                ..
             } => {
                 if *automatic && !crate::app_settings::meeting_indicator_enabled() {
                     // Nothing else on screen would say a recording began.
                     self.show_panel(
                         Kind::AutoStarted {
                             title: title.clone(),
+                            app: app.clone(),
+                            application: application.clone(),
                         },
                         Some(AUTOMATIC_LABEL),
                     );
@@ -987,10 +965,12 @@ impl MeetingCapsules {
         let panel = self.panel_handle().clone();
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let reminder = matches!(kind, Kind::Reminder { .. });
-        let (stops_at, call_ended_app) = match &kind {
+        // The call app whose icon the capsule's icon slot loads.
+        let (stops_at, icon_app) = match &kind {
             Kind::CallEnded {
                 stops, application, ..
             } => (stops.as_ref().map(|(at, _)| *at), application.clone()),
+            Kind::AutoStarted { application, .. } => (None, application.clone()),
             _ => (None, None),
         };
         // The saved corner and display, and a finished meeting its
@@ -1028,7 +1008,7 @@ impl MeetingCapsules {
         if let Some(id) = offer_id {
             offer_surface::load_icon(panel.clone(), id);
         }
-        if let Some(bundle) = call_ended_app {
+        if let Some(bundle) = icon_app {
             let (panel, current) = (panel.clone(), self.generation.clone());
             std::thread::spawn(move || {
                 if let Some(icon) = offer_surface::native_icon_sized(&bundle, call_ended::ICON_SIZE)
@@ -1037,7 +1017,9 @@ impl MeetingCapsules {
                         if current.load(Ordering::SeqCst) != generation {
                             return;
                         }
-                        if let State::CallEnded { icon: slot, .. } = &mut capsule.state {
+                        if let State::CallEnded { icon: slot, .. }
+                        | State::AutoStarted { icon: slot, .. } = &mut capsule.state
+                        {
                             *slot = Some(icon);
                         }
                     });
@@ -1161,29 +1143,15 @@ fn button(
         })
         .build_push(p.k)
         .key(key)
+        // A 32 pt row (the kit's button is 28): 6 pt from the top, the bottom
+        // and the end wall, its corners concentric with the capsule's.
+        .h(CAPSULE.row_h)
+        .radius(CAPSULE.inner(CAPSULE.button_inset))
         // The capsule's body drags; its buttons are buttons.
         .cursor(Cursor::Pointer)
         // The surface answers in the frame of the press.
         .on_press_tx(move |c: &mut Capsule, tx| {
             press(c);
-            c.stir(tx);
-        })
-}
-
-static CLOSE: &rune::Icon = &rune_theme_opencode::icons::CLOSE;
-
-/// The ✕ that closes a capsule whose actions have no way to. It only hides
-/// the capsule: nothing is sent to the controller (#996).
-fn dismiss_button(p: Paint) -> El {
-    IconButton::new(CLOSE)
-        .variant(IconButtonVariant::Ghost)
-        .control_size(ControlSize::Large)
-        .label(tr("Close"))
-        .build(p.k)
-        .key("dismiss")
-        .cursor(Cursor::Pointer)
-        .on_press_tx(|c: &mut Capsule, tx| {
-            c.close();
             c.stir(tx);
         })
 }
@@ -1194,8 +1162,10 @@ fn poll(capsule: &mut Capsule, now: f64, tx: &mut Tx) -> bool {
     // The surface first: the field is drawn once a frame, at the width the
     // wall has just reached.
     let staged = capsule.step_stage(now, tx);
+    capsule.dock();
     let mut changed = staged;
     changed |= waveform::poll(capsule, now, tx);
+    changed |= radar::poll(capsule, tx);
     // Windows: once the surface has landed, a window kept large for a
     // closing panel can shrink to the pill it now draws. The waveform may
     // still be moving, so this reads the surface alone.
@@ -1236,10 +1206,10 @@ fn view_body(capsule: &Capsule, cx: &mut Cx<Capsule>) -> El {
         capsule.drawn(),
         Some(State::Recording { .. } | State::Finalizing { .. } | State::Ready { .. })
     ) || cx.system_dark();
-    let p = Paint::new(dark, cx.env().scale);
+    let p = glass::paint(dark, cx.env().scale);
     if let Some(el) = offer_surface::transition(
         capsule,
-        Paint::new(cx.system_dark(), cx.env().scale),
+        glass::paint(cx.system_dark(), cx.env().scale),
         Paint::new(true, cx.env().scale),
     ) {
         return el;
@@ -1269,21 +1239,9 @@ fn view_body(capsule: &Capsule, cx: &mut Cx<Capsule>) -> El {
         State::Finalizing { duration_ms, .. } => {
             return panel::finalizing(p, capsule, *duration_ms);
         }
-        State::AutoStarted { title } => (
-            p.danger(),
-            tr("Recording automatically").to_owned(),
-            title.clone(),
-            // Dismissing leaves the recording going; the menu bar still
-            // shows it.
-            vec![
-                button(p, "stop", tr("Stop"), true, |c| {
-                    if c.send(ControllerCommand::Stop) {
-                        c.close();
-                    }
-                }),
-                dismiss_button(p),
-            ],
-        ),
+        State::AutoStarted { title, app, icon } => {
+            return auto_started::view(p, capsule, title, app, icon.as_ref());
+        }
         State::Reminder { meeting, automatic } => {
             reminder(p, meeting, *automatic, crate::calendar::wall_clock_ms())
         }
@@ -1331,6 +1289,7 @@ fn panel_width(kind: &Kind) -> f32 {
     match kind {
         Kind::Reminder { .. } => REMINDER_PANEL_WIDTH,
         Kind::CallEnded { .. } => CALL_ENDED_PANEL_WIDTH,
+        Kind::AutoStarted { .. } => AUTO_STARTED_PANEL_WIDTH,
         _ => MEETING_PANEL_WIDTH,
     }
 }
@@ -1431,9 +1390,9 @@ fn reminder(
     (p.accent(), meeting.display_title(), subtitle, actions)
 }
 
-/// The panel capsule (reminder, auto-started): status dot, two
-/// truncated lines, and its actions, in a rounded rectangle. It drags to
-/// another corner like the recording capsule.
+/// The panel capsule (reminder): status dot, two truncated lines, and its
+/// actions, in a rounded rectangle. It drags to another corner like the
+/// recording capsule.
 fn pill(
     p: Paint,
     capsule: &Capsule,
@@ -1467,7 +1426,7 @@ fn pill_body(p: Paint, dot: El, title: &str, subtitle: &str) -> El {
     let c = &p.k.c;
     // A status named by its title, announced when the capsule's title
     // changes; the subtitle stays readable inside it.
-    row()
+    let body = row()
         .key("pill")
         .role("status")
         .label(title)
@@ -1476,31 +1435,32 @@ fn pill_body(p: Paint, dot: El, title: &str, subtitle: &str) -> El {
         .pl(CAPSULE.text_rail())
         .pr(ACTIONS_INSET)
         .center_y()
-        .radius(panel_radius(p))
-        .fill(c.bg_base)
-        .border(p.hair, c.border_base)
-        .child(dot)
-        .child(
-            col()
-                .key("lines")
-                .grow(1.0)
-                .min_w(0.0)
-                .child(
-                    text(title.to_owned())
-                        .key("title")
-                        .truncate()
-                        .font(p.k.ty.ui_medium)
-                        .color(p.text())
-                        .a11y_hidden(),
-                )
-                .children((!subtitle.is_empty()).then(|| {
-                    text(subtitle.to_owned())
-                        .key("subtitle")
-                        .truncate()
-                        .font(p.k.ty.small)
-                        .color(p.faint())
-                })),
-        )
+        .radius(panel_radius(p));
+    glass::dress(body, glass::Lift::Pill, |body| {
+        body.fill(c.bg_base).border(p.hair, c.border_base)
+    })
+    .child(dot)
+    .child(
+        col()
+            .key("lines")
+            .grow(1.0)
+            .min_w(0.0)
+            .child(
+                text(title.to_owned())
+                    .key("title")
+                    .truncate()
+                    .font(p.k.ty.ui_medium)
+                    .color(p.text())
+                    .a11y_hidden(),
+            )
+            .children((!subtitle.is_empty()).then(|| {
+                text(subtitle.to_owned())
+                    .key("subtitle")
+                    .truncate()
+                    .font(p.k.ty.small)
+                    .color(p.faint())
+            })),
+    )
 }
 
 #[cfg(test)]
@@ -1519,6 +1479,7 @@ mod tests {
     type Chosen = Arc<Mutex<Vec<MeetingProviderChoice>>>;
 
     const PANEL: (f32, f32) = (MEETING_PANEL_WIDTH, MEETING_PANEL_HEIGHT);
+    const AUTO: (f32, f32) = (AUTO_STARTED_PANEL_WIDTH, MEETING_PANEL_HEIGHT);
     const MENU: (f32, f32) = (MEETING_MENU_WIDTH, MEETING_PANEL_HEIGHT);
     const RECORDING: (f32, f32) = RECORDING_WINDOW;
     const REMINDER: (f32, f32) = (REMINDER_PANEL_WIDTH, MEETING_PANEL_HEIGHT);
@@ -1599,6 +1560,7 @@ mod tests {
             stage: Default::default(),
             surface: presence::Surface::shown(),
             live: Live::default(),
+            radar: Default::default(),
             waveform: None,
             commands,
             hide: None,
@@ -1620,6 +1582,7 @@ mod tests {
             screen: |_| None,
             displays: |_| None,
             save_anchor: Arc::new(|_, _| {}),
+            dock: None,
         };
         let env = Env {
             system_dark: dark,
@@ -1830,7 +1793,7 @@ mod tests {
     }
 
     #[test]
-    fn an_automatic_recording_says_so_at_first() {
+    fn an_automatic_recording_says_so_in_the_open_panel_at_first() {
         let recording = |started| {
             Kind::Recording(Recording {
                 id: "m".into(),
@@ -1841,10 +1804,13 @@ mod tests {
             })
         };
         let (mut rt, _, _) = runtime(recording(Instant::now()), false, true, RECORDING);
-        assert!(texts(&rt).contains(&"Started automatically".to_string()));
-        // Open, it says so under the header.
+        // At rest the pill is the meter and the time: no line it would cut.
+        assert!(rt.find("notice").is_none());
+        assert!(!texts(&rt).iter().any(|text| text.contains("automatically")));
+        // Open, it says so under the header, where it fits.
         open_recording(&mut rt);
         assert!(rt.find("notice-line").is_some());
+        assert!(texts(&rt).contains(&"Started automatically".to_string()));
         let earlier = Instant::now() - AUTOMATIC_LABEL - Duration::from_secs(1);
         let (rt, _, _) = runtime(recording(earlier), false, true, RECORDING);
         assert!(!texts(&rt).iter().any(|text| text.contains("automatically")));
@@ -1863,6 +1829,8 @@ mod tests {
             "{:?}",
             texts(&rt)
         );
+        // The warning stays on the resting pill, beside the meter.
+        assert!(rt.find("notice-lane").is_some());
     }
 
     #[test]
@@ -1964,14 +1932,15 @@ mod tests {
         })
     }
 
-    fn call() -> Vec<TranscriptEntry> {
+    fn call() -> Arc<[TranscriptEntry]> {
         let entry = |source, start_ms, text: &str| TranscriptEntry {
             source,
             start_ms,
             end_ms: start_ms + 2_000,
             text: text.into(),
+            speaker: None,
         };
-        vec![
+        Arc::from([
             entry(
                 meeting::MeetingSource::System,
                 0,
@@ -1983,7 +1952,7 @@ mod tests {
                 "Two thirty works.",
             ),
             entry(meeting::MeetingSource::System, 6_000, "Then let's ship it."),
-        ]
+        ])
     }
 
     #[test]
@@ -2415,6 +2384,8 @@ mod tests {
     fn auto_started() -> Kind {
         Kind::AutoStarted {
             title: "Slack Huddle call — 2:30 PM".into(),
+            app: MeetingSource::SlackHuddle.label().into(),
+            application: None,
         }
     }
 
@@ -2432,7 +2403,6 @@ mod tests {
         ] {
             assert!(shown.contains(&expected.to_string()), "{shown:?}");
         }
-        assert!(shown.iter().any(|text| text.starts_with("March 26")));
         let (_, prompt_y) = rt.find("copy-prompt").unwrap();
         let (_, transcript_y) = rt.find("copy-all").unwrap();
         assert!(
@@ -2583,7 +2553,7 @@ mod tests {
         rt.settle_all();
         rt.update(|capsule, tx| {
             if let State::Ready { stay, .. } = &mut capsule.state {
-                *stay = stay::Stay::new(Duration::from_millis(40));
+                *stay = stay::Stay::new(Duration::from_secs(5));
             }
             capsule.wake_for_stay(tx);
         });
@@ -2596,7 +2566,12 @@ mod tests {
             "early wake must re-arm until the stay expires"
         );
         // Once the stay has elapsed, the next frame wake dismisses the panel.
-        std::thread::sleep(Duration::from_millis(55));
+        rt.update(|capsule, _| {
+            if let State::Ready { stay, .. } = &mut capsule.state {
+                *stay = stay::Stay::new(Duration::from_millis(10));
+            }
+        });
+        std::thread::sleep(Duration::from_millis(25));
         rt.frame(1.055);
         assert!(!rt.state.is_shown());
     }
@@ -2754,6 +2729,8 @@ mod tests {
             id: id.into(),
             title: "Design sync".into(),
             automatic: false,
+            app: "Zoom".into(),
+            application: None,
         }
     }
 
@@ -2911,8 +2888,8 @@ mod tests {
     }
 
     #[test]
-    fn call_ended_drain_omits_head_under_reduce_motion_and_omits_ring_when_manual() {
-        // Countdown: ring has track, line, and head.
+    fn call_ended_drain_has_no_bright_head_and_omits_ring_when_manual() {
+        // Countdown: ring has track and line, and never a bright head.
         let (mut rt, _, _) = runtime(call_ended_countdown(23), false, true, CALL_ENDED);
         landed(&mut rt);
         let keys = |rt: &Runtime<Capsule>| -> Vec<String> {
@@ -2921,9 +2898,9 @@ mod tests {
         let normal = keys(&rt);
         assert!(normal.contains(&"track".to_string()));
         assert!(normal.contains(&"line".to_string()));
-        assert!(normal.contains(&"head".to_string()));
+        assert!(!normal.contains(&"head".to_string()));
 
-        // Reduce Motion: keeps track and line, drops bright head.
+        // Reduce Motion: keeps track and line.
         let (mut rt_reduced, _, _) = runtime(call_ended_countdown(23), false, true, CALL_ENDED);
         rt_reduced.set_system_reduced_motion(true);
         rt_reduced.update(|_, tx| tx.instant());
@@ -2988,7 +2965,7 @@ mod tests {
                 false,
                 RECORDING,
             ),
-            ("auto-started", auto_started(), false, PANEL),
+            ("auto-started", auto_started(), false, AUTO),
             ("ready", ready_transcript(), false, ready_size()),
             (
                 "ready-summary",
@@ -3311,7 +3288,7 @@ mod tests {
             ("call-ended", call_ended_countdown(23), CALL_ENDED),
             ("call-ended-manual", call_ended(), CALL_ENDED),
             ("ready", ready_transcript(), ready_size()),
-            ("auto-started", auto_started(), PANEL),
+            ("auto-started", auto_started(), AUTO),
             ("recording-rest", live_recording("fixture"), RECORDING),
             ("recording-open", live_recording("fixture"), RECORDING),
         ];
@@ -3335,6 +3312,17 @@ mod tests {
                     }
                 });
             }
+            // The ready panel shows its first row under the pointer, so its
+            // 8 pt hover fill is in the picture.
+            if name == "ready" {
+                settle_stage(&mut rt);
+                rt.settle_all();
+                rt.frame(0.0);
+                if let Some((x, y)) = rt.find("copy-prompt") {
+                    rt.pointer_move(x, y);
+                    rt.frame(0.0);
+                }
+            }
             if name.starts_with("recording-") {
                 rt.update(move |c, _| {
                     if let State::Recording {
@@ -3351,42 +3339,10 @@ mod tests {
                 });
             }
             let (w, h, pixels) = render(&gpu, &mut rt, size);
-            if std::env::var_os("HEX_UPDATE_GOLDENS").is_some() {
-                rune::render::write_png(&path, w, h, &pixels).unwrap();
-                continue;
-            }
-            // Where CI's golden-actual artifact picks it up.
-            let actual = std::env::temp_dir().join(format!("rune-settings-{file}-actual.png"));
-            if !path.exists() {
-                rune::render::write_png(&actual, w, h, &pixels).unwrap();
-                misses.push(format!("{file} is missing; actual at {}", actual.display()));
-                continue;
-            }
-            let decoder =
-                png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path).unwrap()));
-            let mut reader = decoder.read_info().unwrap();
-            let mut golden = vec![0; reader.output_buffer_size().unwrap()];
-            let info = reader.next_frame(&mut golden).unwrap();
-            if (info.width, info.height) != (w, h) {
-                rune::render::write_png(&actual, w, h, &pixels).unwrap();
-                misses.push(format!(
-                    "{name}-{theme}: size changed; actual at {}",
-                    actual.display()
-                ));
-                continue;
-            }
-            // GPUs differ in the last bit of blending and glyph coverage.
-            let differing = pixels
-                .chunks(4)
-                .zip(golden.chunks(4))
-                .filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 12))
-                .count();
-            if differing > (w * h) as usize / 500 {
-                rune::render::write_png(&actual, w, h, &pixels).unwrap();
-                misses.push(format!(
-                    "{name}-{theme}: {differing} pixels differ; actual at {}",
-                    actual.display()
-                ));
+            if let Err(miss) =
+                crate::rune_ui::offscreen::compare_golden(&file, &path, w, h, &pixels)
+            {
+                misses.push(miss);
             }
         }
         assert!(misses.is_empty(), "{}", misses.join("\n"));

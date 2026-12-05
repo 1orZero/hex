@@ -13,6 +13,12 @@ use crate::model::{
 
 // The operating system side of capture: global shortcuts, input monitoring, the frontmost app,
 // displays and windows, and the screen recorder. Each platform module provides the same items.
+#[path = "capture/candidates.rs"]
+mod candidates;
+pub use candidates::CandidateBuffer;
+#[cfg(target_os = "macos")]
+#[path = "capture/macos_recording.rs"]
+mod macos_recording;
 #[cfg_attr(target_os = "macos", path = "capture/macos.rs")]
 #[cfg_attr(target_os = "windows", path = "capture/windows.rs")]
 #[cfg_attr(target_os = "linux", path = "capture/linux.rs")]
@@ -28,88 +34,6 @@ pub const CANDIDATE_EDGE: f64 = 480.0;
 pub(crate) const CANDIDATE_EDGE_NO_VIDEO: f64 = 1280.0;
 /// The candidates' memory ceiling, however long the capture runs.
 pub const CANDIDATE_BUDGET_BYTES: usize = 384 << 20;
-
-/// The candidate frames of a capture, bounded in memory. When full it drops every other frame
-/// (keeping the first and the ones taken for a click, stroke or shortcut) and samples half as
-/// often from then on, so a long capture keeps its whole timeline, evenly, at a coarser step.
-pub struct CandidateBuffer {
-    frames: Vec<(RgbaFrame, bool)>,
-    cap: usize,
-    budget: usize,
-    interval: Duration,
-}
-
-impl CandidateBuffer {
-    pub fn new(budget_bytes: usize) -> Self {
-        Self {
-            frames: Vec::new(),
-            cap: 0,
-            budget: budget_bytes,
-            interval: FRAME_SAMPLE_INTERVAL,
-        }
-    }
-
-    /// How often to sample now.
-    pub fn interval(&self) -> Duration {
-        self.interval
-    }
-
-    #[cfg(test)]
-    fn len(&self) -> usize {
-        self.frames.len()
-    }
-
-    pub fn push(&mut self, frame: RgbaFrame, urgent: bool) {
-        if self.cap == 0 {
-            self.cap = (self.budget / frame.rgba.len().max(1)).clamp(60, 1_200);
-        }
-        self.frames.push((frame, urgent));
-        if self.frames.len() >= self.cap {
-            self.thin();
-        }
-    }
-
-    fn thin(&mut self) {
-        let mut regular = 0_usize;
-        let mut kept: Vec<(RgbaFrame, bool)> = std::mem::take(&mut self.frames)
-            .into_iter()
-            .enumerate()
-            .filter(|(i, (_, urgent))| {
-                let keep = *i == 0 || *urgent || regular.is_multiple_of(2);
-                if !urgent {
-                    regular += 1;
-                }
-                keep
-            })
-            .map(|(_, f)| f)
-            .collect();
-        // Mostly urgent frames (a storm of clicks): thin those too.
-        if kept.len() > self.cap * 3 / 4 {
-            kept = kept
-                .into_iter()
-                .enumerate()
-                .filter(|(i, _)| i.is_multiple_of(2))
-                .map(|(_, f)| f)
-                .collect();
-        }
-        self.frames = kept;
-        self.interval *= 2;
-    }
-
-    /// Forgets frames taken after `t_ms`, except the first.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    pub fn drop_since(&mut self, t_ms: u64) {
-        let mut index = 0;
-        self.frames.retain(|(frame, _)| {
-            index += 1;
-            index == 1 || frame.t_ms <= t_ms
-        });
-    }
-
-    pub fn into_frames(self) -> Vec<RgbaFrame> {
-        self.frames.into_iter().map(|(f, _)| f).collect()
-    }
-}
 
 /// What a finished screen capture leaves behind.
 pub struct ScreenRecording {
@@ -874,9 +798,14 @@ pub(crate) struct Sampler {
     pub urgent: Arc<AtomicBool>,
     pub frames: Arc<Mutex<CandidateBuffer>>,
     /// Why the screen source gave up before the stop (Linux: the portal's picker was cancelled
-    /// or the stream never started), so the host can end the capture.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    /// or the stream never started; macOS: ScreenCaptureKit or the HEVC encoder failed), so the
+    /// host can end the capture.
+    #[cfg_attr(target_os = "windows", allow(dead_code))]
     pub failure: Arc<Mutex<Option<String>>>,
+    /// Whether to take periodic candidate screenshots alongside the movie (`false` for plain
+    /// video clips that don't build Annotate keyframes or contact sheets).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub sample_candidates: bool,
     /// Where the Windows recorder stores when its movie started (ms since `started_at`).
     #[cfg(target_os = "windows")]
     pub video_offset_ms: Arc<AtomicU64>,
@@ -908,9 +837,12 @@ impl ScreenCaptureSession {
             CANDIDATE_BUDGET_BYTES,
             MovieQuality::Compact,
             PortalToken::None,
+            None,
+            true,
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn start_with_budget(
         target: TargetInfo,
         video_output_path: Option<PathBuf>,
@@ -919,10 +851,16 @@ impl ScreenCaptureSession {
         budget_bytes: usize,
         movie_quality: MovieQuality,
         portal_token: PortalToken,
+        t0_boot_ns: Option<u64>,
+        sample_candidates: bool,
     ) -> Self {
         let started_at = Instant::now();
         #[cfg(target_os = "macos")]
-        let started_host = capture_core::HostTime::now();
+        let started_host = t0_boot_ns
+            .map(capture_core::HostTime::from_nanos)
+            .unwrap_or_else(capture_core::HostTime::now);
+        #[cfg(not(target_os = "macos"))]
+        let _ = t0_boot_ns;
         let stopping = Arc::new(AtomicBool::new(false));
         let urgent_snapshot = Arc::new(AtomicBool::new(true));
         let frames = Arc::new(Mutex::new(CandidateBuffer::new(budget_bytes)));
@@ -950,6 +888,7 @@ impl ScreenCaptureSession {
                     urgent: thread_urgent,
                     frames: thread_frames,
                     failure: thread_failure,
+                    sample_candidates,
                     #[cfg(target_os = "windows")]
                     video_offset_ms: Arc::new(AtomicU64::new(0)),
                 })
@@ -1008,7 +947,10 @@ impl ScreenCaptureSession {
         );
         let frames = buffer.into_frames();
         // Never a made-up frame: the capture goes with its voice and marks alone, and says why.
-        let no_screen = frames.is_empty().then(|| no_screen_reason(self.failure()));
+        // A clip skips candidate frames and records only the movie, so a live movie counts as
+        // having captured the screen.
+        let no_screen =
+            (video.is_none() && frames.is_empty()).then(|| no_screen_reason(self.failure()));
         ScreenRecording {
             frames,
             video,
@@ -1233,6 +1175,10 @@ impl InputSink {
 
 /// A drag's start: when (ms), where (normalized), its Accessibility label, and the frame.
 type DragStart = (u64, f32, f32, Option<String>, TargetFrame);
+
+fn unpoison<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 pub struct SharedCaptureTelemetry {
     pub active: AtomicBool,
@@ -1872,10 +1818,7 @@ impl SharedCaptureTelemetry {
                 y,
                 shift_only,
             } => {
-                *self
-                    .pointer_screen
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = [x as f32, y as f32];
+                *unpoison(&self.pointer_screen) = [x as f32, y as f32];
                 self.track_ink_at(t_ms, (x, y), shift_only);
             }
             InputEvent::Laser { t_ms, x, y } => {
@@ -1892,36 +1835,42 @@ impl SharedCaptureTelemetry {
 
     pub fn key_chord(&self, t_ms: u64, shortcut: String) {
         self.window_log_request.store(true, Ordering::Release);
-        self.events
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(InteractionEvent::Key { t: t_ms, shortcut });
+        unpoison(&self.events).push(InteractionEvent::Key { t: t_ms, shortcut });
     }
 
     pub fn scroll_at(&self, t_ms: u64, screen_x: f64, screen_y: f64, dx: f32, dy: f32) {
         if (dx.abs() > 0.0 || dy.abs() > 0.0) && self.contains_screen_point(screen_x, screen_y) {
             let (nx, ny, _, _) = self.normalize_point(screen_x, screen_y);
-            self.events
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(InteractionEvent::Scroll {
-                    t: t_ms,
-                    x: nx,
-                    y: ny,
-                    dx,
-                    dy,
-                    label: None,
-                });
+            let mut events = unpoison(&self.events);
+            if let Some(InteractionEvent::Scroll {
+                t,
+                x,
+                y,
+                dx: px,
+                dy: py,
+                label: None,
+            }) = events.last_mut()
+                && t_ms >= *t
+                && t_ms - *t < crate::sketch::SCROLL_COALESCE_MS
+            {
+                (*t, *x, *y) = (t_ms, nx, ny);
+                *px += dx;
+                *py += dy;
+                return;
+            }
+            events.push(InteractionEvent::Scroll {
+                t: t_ms,
+                x: nx,
+                y: ny,
+                dx,
+                dy,
+                label: None,
+            });
         }
     }
 
     pub fn track_ink_at(&self, t_ms: u64, (x, y): (f64, f64), shift_held: bool) {
-        let prev = self.shift_held.load(Ordering::Acquire)
-            || self
-                .live_ink
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .is_some();
+        let prev = self.shift_held.load(Ordering::Acquire) || unpoison(&self.live_ink).is_some();
         track_shift_ink_at(self, t_ms, (x, y), shift_held, prev);
     }
 
@@ -1932,10 +1881,7 @@ impl SharedCaptureTelemetry {
         let (nx, ny, fw, fh) = self.normalize_point(screen_x, screen_y);
         let sx = (nx * SCALE as f32).round() as i32;
         let sy = (ny * SCALE as f32).round() as i32;
-        let mut guard = self
-            .active_laser
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = unpoison(&self.active_laser);
         let stroke = guard.get_or_insert_with(|| Stroke {
             t0: t_ms,
             t1: t_ms,
@@ -1954,32 +1900,17 @@ impl SharedCaptureTelemetry {
     }
 
     pub fn flag_at(&self, t_ms: u64) {
-        self.flags
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(t_ms);
+        unpoison(&self.flags).push(t_ms);
         let _ = self.ui_sender.try_send(Event::RequestSnapshot);
     }
 
     pub fn take_flags(&self) -> Vec<u64> {
-        std::mem::take(
-            &mut *self
-                .flags
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-        )
+        std::mem::take(&mut *unpoison(&self.flags))
     }
 
     pub fn ink_snapshot(&self) -> InkSnapshot {
-        let target = *self
-            .target_frame
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let strokes = self
-            .strokes
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
+        let target = *unpoison(&self.target_frame);
+        let strokes = unpoison(&self.strokes).clone();
         let live = self
             .live_ink
             .lock()
@@ -2285,12 +2216,14 @@ pub fn is_scrawl_app_running() -> bool {
     {
         use objc2_app_kit::NSRunningApplication;
         use objc2_foundation::NSString;
-        let current_pid = std::process::id() as i32;
-        let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(
-            &NSString::from_str(SCRAWL_BUNDLE_ID),
-        );
-        apps.iter()
-            .any(|app| app.processIdentifier() != current_pid && !app.isTerminated())
+        objc2::rc::autoreleasepool(|_| {
+            let current_pid = std::process::id() as i32;
+            let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(
+                &NSString::from_str(SCRAWL_BUNDLE_ID),
+            );
+            apps.iter()
+                .any(|app| app.processIdentifier() != current_pid && !app.isTerminated())
+        })
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -2695,6 +2628,8 @@ impl Engine {
                     engine_cfg.candidate_budget_bytes(),
                     req.movie,
                     req.portal_token,
+                    Some(req.t0_boot_ns),
+                    !req.clip,
                 );
                 self.host
                     .metric("sck_start_ms", stage.elapsed().as_secs_f64() * 1_000.0);
@@ -2738,6 +2673,7 @@ impl Engine {
             t0_boot_ns: req.t0_boot_ns,
             note: req.note,
             host_narration: req.audio == AudioIn::External,
+            clip: req.clip,
             source,
             stopped_input: None,
         })
@@ -2783,6 +2719,7 @@ pub struct Capture {
     note: Option<String>,
     /// A phone capture's narration is `finish`'s audio, not the movie's.
     host_narration: bool,
+    clip: bool,
     source: InnerSource,
     stopped_input: Option<(Vec<InteractionEvent>, Vec<Stroke>, Vec<u64>)>,
 }
@@ -2798,6 +2735,7 @@ pub struct SealedCapture {
     t0_boot_ns: u64,
     note: Option<String>,
     host_narration: bool,
+    clip: bool,
     route_hint: RouteContext,
     events: Vec<InteractionEvent>,
     strokes: Vec<Stroke>,
@@ -3010,6 +2948,7 @@ impl Capture {
             t0_boot_ns: self.t0_boot_ns,
             note: self.note,
             host_narration: self.host_narration,
+            clip: self.clip,
             route_hint,
             events,
             strokes,
@@ -3141,20 +3080,31 @@ impl SealedCapture {
                     bundle: bundle_dir.clone(),
                     stage: Stage::Transcribing,
                 });
-                crate::pipeline::finalize_capture_bundle_for_config(
-                    &bundle_dir,
-                    self.target,
-                    recording,
-                    strokes,
-                    events,
-                    flags,
-                    recorded_audio,
-                    self.note,
-                    activity,
-                    self.transcriber.as_deref(),
-                    Some(&self.engine_cfg),
-                )
-                .map(|(dir, bundle, summary)| {
+                let finalized = if self.clip {
+                    crate::pipeline::finalize_clip_bundle(
+                        &bundle_dir,
+                        self.target,
+                        recording,
+                        recorded_audio,
+                        self.note,
+                        self.transcriber.as_deref(),
+                    )
+                } else {
+                    crate::pipeline::finalize_capture_bundle_for_config(
+                        &bundle_dir,
+                        self.target,
+                        recording,
+                        strokes,
+                        events,
+                        flags,
+                        recorded_audio,
+                        self.note,
+                        activity,
+                        self.transcriber.as_deref(),
+                        Some(&self.engine_cfg),
+                    )
+                };
+                finalized.map(|(dir, bundle, summary)| {
                     let words = crate::transcribe::word_count(&bundle.transcript);
                     let missing_transcript = bundle
                         .transcript
@@ -3825,6 +3775,7 @@ mod tests {
             t0_boot_ns: 123_456_789,
             note: Some("unit test".into()),
             host_narration: false,
+            clip: false,
             source: InnerSource::Screen {
                 session: screen_session,
                 audio: None,
@@ -3911,6 +3862,7 @@ mod tests {
             t0_boot_ns: 100,
             note: None,
             host_narration: false,
+            clip: false,
             source: InnerSource::Screen {
                 session: ScreenCaptureSession {
                     failure: Arc::default(),
@@ -3950,6 +3902,7 @@ mod tests {
             t0_boot_ns: 100,
             note: None,
             host_narration: false,
+            clip: false,
             source: InnerSource::Screen {
                 session: ScreenCaptureSession {
                     failure: Arc::default(),
@@ -4198,5 +4151,42 @@ mod tests {
             }) == Some(42)
         );
         assert!(mic_opened.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn scroll_at_coalesces_momentum_wheel_streams_at_ingestion() {
+        let (sender, _receiver) = flume::unbounded();
+        let telemetry = SharedCaptureTelemetry::new(sender, ShortcutConfig::ansi_defaults());
+        telemetry.reset_for_session(TargetFrame {
+            x: 0.0,
+            y: 0.0,
+            width: 1_000.0,
+            height: 800.0,
+            scale: 2.0,
+        });
+        for i in 0..10_000u64 {
+            telemetry.scroll_at(i * 10, 500.0, 400.0, 0.25, -1.5);
+        }
+        telemetry.scroll_at(10_000 * 10 + 1_600, 200.0, 200.0, -2.0, 3.0);
+        let (events, _) = telemetry.finish_session();
+        assert_eq!(events.len(), 2);
+        let InteractionEvent::Scroll {
+            t, x, y, dx, dy, ..
+        } = events[0]
+        else {
+            panic!("expected coalesced scroll");
+        };
+        assert_eq!(t, 99_990);
+        assert!((x - 0.5).abs() < 1e-4 && (y - 0.5).abs() < 1e-4);
+        assert!((dx - 2_500.0).abs() < 1e-2 && (dy - -15_000.0).abs() < 1e-2);
+        assert!(matches!(
+            events[1],
+            InteractionEvent::Scroll {
+                t: 101_600,
+                dx: -2.0,
+                dy: 3.0,
+                ..
+            }
+        ));
     }
 }
