@@ -16,7 +16,7 @@ const ID: &str = "zh-tw-numerals";
 const RULE: &str = include_str!("../../../../fork/transforms/zh-tw-numerals.ts");
 const DEV: &str = include_str!("../../../../tests/fixtures/numerals-qa/dev.json");
 const HOLDOUT: &str = include_str!("../../../../tests/fixtures/numerals-qa/holdout.json");
-const CASES: usize = 200;
+const CASES: usize = 215;
 const ROUNDS: usize = 7;
 const THRESHOLDS: Thresholds = Thresholds {
     keep_percent: 100,
@@ -42,7 +42,7 @@ fn fixture(raw: &str, split: &str) -> Fixture {
     let mut ids = HashSet::new();
     let mut inputs = HashSet::new();
     let mut groups = [0; 3];
-    let mut kinds = [0; 4];
+    let mut kinds = [0; 6];
     for case in &fixture.cases {
         assert_eq!(case.source, "synthetic", "{}", case.id);
         assert_eq!(case.locale, "zh-TW", "{}", case.id);
@@ -68,10 +68,12 @@ fn fixture(raw: &str, split: &str) -> Fixture {
                 Kind::T1 => 1,
                 Kind::T2 => 2,
                 Kind::T3 => 3,
+                Kind::Date => 4,
+                Kind::Year => 5,
             }] += 1;
         }
     }
-    assert_eq!(groups, [80, 90, 30]);
+    assert_eq!(groups, [85, 99, 31]);
     assert!(kinds.into_iter().all(|n| n != 0));
     fixture
 }
@@ -144,6 +146,17 @@ fn numerals_smoke_regressions_and_idempotence() {
         ("3 5天", "三五天", "三五天"),
         ("第2個月", "第二個月", "第二個月"),
         ("星期2", "星期二", "星期二"),
+        (
+            "十二月三號（星期一）",
+            "12月3號（星期一）",
+            "12月3號（星期一）",
+        ),
+        (
+            "西元2026年十二月三日",
+            "西元2026年12月3日",
+            "西元2026年12月3日",
+        ),
+        ("二〇二六年十月十日", "2026年10月10日", "2026年10月10日"),
         ("2次", "兩次", "2次"),
         ("跑了3次 build", "跑了三次 build", "跑了3次 build"),
         ("看 1 下", "看一下", "看一下"),
@@ -186,6 +199,10 @@ fn numerals_smoke_regressions_and_idempotence() {
         "API2個",
         "23個",
         "1、2、3個",
+        "1，2，3個",
+        "星期一月三號",
+        "三號選手",
+        "二〇二六年",
         "第11",
         "週7",
         "週7天",

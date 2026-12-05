@@ -1,8 +1,8 @@
 # Synthetic numerals evaluation
 
-Each split has 200 synthetic Traditional Chinese inputs: 80 positive, 90 negative, and 30 mixed. All inputs and references are fictional; they are not Qwen transcripts and use no audio, dictation history, or personal settings.
+Each split has 215 synthetic Traditional Chinese inputs: 85 positive, 99 negative, and 31 mixed. All inputs and references are fictional; they are not Qwen transcripts and use no audio, dictation history, or personal settings.
 
-Each case records its input (`probe_raw`), expected output (`final_reference`), and expected edits (`spans`). Spans use half-open Unicode scalar offsets into the input: `keep` marks a protected slice, while `t1`, `t2`, and `t3` mark the numeric core and any formatting the rule can remove. Case IDs start with `qa-`. Related sentence templates share one `family_id` and never cross split boundaries.
+Each case records its input (`probe_raw`), expected output (`final_reference`), and expected edits (`spans`). Spans use half-open Unicode scalar offsets into the input: `keep` marks a protected slice, `t1`, `t2`, and `t3` mark the ASCII numeric core and any formatting the rule can remove, `date` marks a Chinese month or day numeral, and `year` marks an accompanying Chinese year numeral. The date markers and spaces stay outside those spans. Case IDs start with `qa-`. Related sentence templates share one `family_id` and never cross split boundaries.
 
 ## Run on macOS
 
@@ -21,6 +21,6 @@ bash scripts/numerals-eval.sh freeze "$D"
 bash scripts/numerals-eval.sh holdout "$D"
 ```
 
-`check` validates both schemas and runs the numeral and parent smoke tests without evaluating holdout. `dev` runs the authored text through the real QuickJS host with no selected step (B0) and with the candidate (B1), taking 1,400 timed observations per arm after warmup. When Tier 3 is disabled, the scorer treats its spans as protected and excludes them from recall. The JSON reports record the counts, P99, checksums, case IDs, and synthetic case outputs.
+`check` validates both schemas and runs the numeral and parent smoke tests without evaluating holdout. `dev` runs the authored text through the real QuickJS host with no selected step (B0) and with the candidate (B1), taking 1,505 timed observations per arm after warmup. When Tier 3 is disabled, the scorer treats its spans as protected and excludes them from recall. The JSON reports record the counts, P99, checksums, case IDs, and synthetic case outputs.
 
 Freeze requires a passing dev report for the clean commit. Keep the freeze lock and receipt with the reports. The holdout command records its first attempt before running. Do not rerun the same holdout after a failure or change the rule in response to its individual cases; use a new holdout with a revised plan.
