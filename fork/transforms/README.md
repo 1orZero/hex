@@ -1,6 +1,6 @@
 # Traditional Chinese numerals for macOS dictation
 
-This optional Hex transformation converts numbers in selected Taiwan Mandarin expressions into Chinese numerals. For example, `第2次花了2個月` becomes `第二次花了兩個月`. Complete dates with a Chinese month and day, such as `十二月三號`, become `12月3號`; any year stays as written. Standalone months and days, Chinese weekdays such as `星期一`, and fullwidth-comma lists such as `1，2，3個` stay as written. Times, prices, and technical identifiers remain protected. The transformation runs locally after recognition and does not change the speech model, need network or program access, or read dictation history.
+This optional Hex transformation converts numbers in selected Taiwan Mandarin expressions into Chinese numerals. For example, `第2次花了2個月` becomes `第二次花了兩個月`. A Chinese month and day convert together, as in `十二月三號` → `12月3號`. An accompanying Chinese year converts as well: `二〇二六年十月十日` → `2026年10月10日`. Standalone years, months and days, Chinese weekdays such as `星期一`, and fullwidth-comma lists such as `1，2，3個` stay as written. Times, prices, and technical identifiers remain protected. The transformation runs locally after recognition and does not change the speech model, need network or program access, or read dictation history.
 
 ## Install and enable
 

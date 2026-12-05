@@ -13,6 +13,7 @@ pub(super) enum Kind {
     T2,
     T3,
     Date,
+    Year,
 }
 
 impl Kind {
@@ -126,6 +127,40 @@ fn date_value(raw: &str) -> Option<usize> {
     }
 }
 
+fn year_value(raw: &str) -> Option<usize> {
+    let digit = |c| match c {
+        '〇' => Some(0),
+        '兩' => Some(2),
+        c => NUMERALS[..10].iter().position(|&n| n == c),
+    };
+    let mut total = 0;
+    let mut pending = 0;
+    let mut last_place = 10_000;
+    for c in raw.chars() {
+        if let Some(d) = digit(c) {
+            pending = pending * 10 + d;
+            if pending >= last_place {
+                return None;
+            }
+            continue;
+        }
+        let place = match c {
+            '十' => 10,
+            '百' => 100,
+            '千' => 1_000,
+            _ => return None,
+        };
+        if place >= last_place || pending > 9 || (pending == 0 && place != 10) {
+            return None;
+        }
+        total += pending.max(1) * place;
+        pending = 0;
+        last_place = place;
+    }
+    let value = total + pending;
+    (value > 0 && value < 10_000).then_some(value)
+}
+
 impl Case {
     pub(super) fn validate(&self) -> Result<(), &'static str> {
         let chars: Vec<_> = self.probe_raw.chars().collect();
@@ -151,8 +186,13 @@ impl Case {
                         return Err("keep span changes text");
                     }
                 }
-                Kind::Date => {
-                    let value = date_value(&span.raw).ok_or("invalid Chinese date numeral")?;
+                Kind::Date | Kind::Year => {
+                    let value = if span.kind == Kind::Year {
+                        year_value(&span.raw)
+                    } else {
+                        date_value(&span.raw)
+                    }
+                    .ok_or("invalid Chinese date numeral")?;
                     if span.want != value.to_string() {
                         return Err("date reference changes the value or adds formatting");
                     }
@@ -224,7 +264,7 @@ fn local_value(span: &Span, actual: &[char], tier3: bool) -> bool {
     }
     match span.kind.effective(tier3) {
         Kind::Keep => return false,
-        Kind::Date => return span.want.chars().eq(actual.iter().copied()),
+        Kind::Date | Kind::Year => return span.want.chars().eq(actual.iter().copied()),
         _ => {}
     }
     let Some((before, core, after)) = ascii_core(&span.raw) else {
@@ -260,8 +300,8 @@ fn align(case: &Case, actual: &str, tier3: bool) -> Option<Vec<bool>> {
             }
             let start = offset + fixed.len();
             let width = span.end - span.start;
-            let width = if span.kind == Kind::Date {
-                width.max(2)
+            let width = if matches!(span.kind, Kind::Date | Kind::Year) {
+                width.max(span.want.len())
             } else {
                 width
             };

@@ -64,12 +64,19 @@ const templates = [
 const ordinal = /第( *)([0-9]+)(?:( +)(?=\p{Script=Han}))?/gu
 const weekday = /(星期|週|禮拜)( *)([0-9]+)/g
 const weekdayPrefix = /(?:星期|週|禮拜) *$/
-const yearPrefix = /[0-9]+ *年 *$/
+const asciiYearPrefix = /[0-9]+ *年 *$/
+const calendarEra = /(?:民國|西元前?|公元前?) *$/
 const chineseUnit = "[一二三四五六七八九]"
+const numeralBoundary = "(?<![0-9０-９零〇一二兩两三四五六七八九十廿卅卌百千萬万億亿兆壹貳贰參叁肆伍陸陆柒捌玖拾佰仟])"
 const chineseDate = new RegExp(
-  `(?<![0-9０-９零〇一二兩两三四五六七八九十廿卅卌百千萬万億亿兆壹貳贰參叁肆伍陸陆柒捌玖拾佰仟])` +
+  numeralBoundary +
   `(十[一二]?|${chineseUnit})( *)月( *)(三十一?|二?十${chineseUnit}?|${chineseUnit}) *[日號]`,
   "g",
+)
+const chineseYearPrefix = new RegExp(`${numeralBoundary}([零〇一二兩三四五六七八九十百千]+) *年 *$`)
+const yearDigits = new RegExp(`^${chineseUnit}[零〇一二三四五六七八九]{0,3}$`)
+const yearPlaces = new RegExp(
+  `^(?:([一二兩三四五六七八九])千)?(?:([一二兩三四五六七八九])百)?([零〇])?(${chineseUnit}?十)?(${chineseUnit})?$`,
 )
 const quantity = new RegExp(`([0-9]+)( *)(${counter})`, "g")
 
@@ -213,6 +220,26 @@ function dateValue(word: string): string {
   return String((first === "" ? 1 : numbers.indexOf(first)) * 10 + numbers.indexOf(last))
 }
 
+function yearEdit(prefix: string): Edit | undefined {
+  const found = chineseYearPrefix.exec(prefix)
+  if (!found) return
+  const [, word] = found
+  let year: number
+  if (yearDigits.test(word)) {
+    year = Number([...word].map(char => values.get(char) ?? 0).join(""))
+  } else {
+    const places = yearPlaces.exec(word)
+    if (!places) return
+    const [, thousands, hundreds, zero, tens, ones] = places
+    const skippedPlace = (thousands && !hundreds && (tens || ones)) || (hundreds && !tens && ones)
+    if (Boolean(zero) !== Boolean(skippedPlace)) return
+    year = (values.get(thousands) ?? 0) * 1000 + (values.get(hundreds) ?? 0) * 100
+      + (tens ? Number(dateValue(tens)) : 0) + (values.get(ones) ?? 0)
+  }
+  if (!year || (year < 100 && !calendarEra.test(prefix.slice(0, found.index)))) return
+  return { start: found.index, end: found.index + word.length, value: String(year) }
+}
+
 function rewrite(text: string, useCounters: boolean): string {
   const hasAscii = /[0-9]/.test(text)
   const locks = hasAscii ? protection(text) : []
@@ -223,7 +250,9 @@ function rewrite(text: string, useCounters: boolean): string {
     if (weekdayPrefix.test(prefix)) continue
     const [, month, beforeMonth, afterMonth, day] = found
     const dayStart = start + month.length + beforeMonth.length + 1 + afterMonth.length
-    locks.push({ start: yearPrefix.exec(prefix)?.index ?? start, end: start + found[0].length })
+    const year = yearEdit(prefix)
+    locks.push({ start: year?.start ?? asciiYearPrefix.exec(prefix)?.index ?? start, end: start + found[0].length })
+    if (year) changes.push(year)
     changes.push(
       { start, end: start + month.length, value: dateValue(month) },
       { start: dayStart, end: dayStart + day.length, value: dateValue(day) },
