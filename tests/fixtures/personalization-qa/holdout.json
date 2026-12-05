@@ -1,0 +1,666 @@
+{
+  "schema_version": 1,
+  "split": "holdout",
+  "voice": "Flo (Chinese (Taiwan))",
+  "rate_wpm": 170,
+  "os_build": "26A434",
+  "voice_version": "unavailable",
+  "cases": [
+    {
+      "id": "qa-holdout-zh-tw-01",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "zh-tw",
+      "family_id": "qa-sidewalk",
+      "speech_text": "騎樓正在拖地，請從外側繞過去。",
+      "raw_reference": "騎樓正在拖地，請從外側繞過去。",
+      "final_reference": "騎樓正在拖地，請從外側繞過去。",
+      "probe_raw": "騎樓正在拖地，請從外側繞過去。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/holdout/qa-holdout-zh-tw-01.wav",
+      "audio_sha256": "f0b345e42ea6124ca6f89e4612e7fd1d0a037427129695512f9a1d9f89a638e7"
+    },
+    {
+      "id": "qa-holdout-zh-tw-02",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "zh-tw",
+      "family_id": "qa-garden",
+      "speech_text": "今天風很大，陽台的盆栽要搬進來。",
+      "raw_reference": "今天風很大，陽台的盆栽要搬進來。",
+      "final_reference": "今天風很大，陽台的盆栽要搬進來。",
+      "probe_raw": "今天風很大，陽台的盆栽要搬進來。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/holdout/qa-holdout-zh-tw-02.wav",
+      "audio_sha256": "8b9bd88b6f2b36765eef15e17b8a7d409f4fbb2560aadbcef6b3677b56867af4"
+    },
+    {
+      "id": "qa-holdout-zh-tw-03",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "zh-tw",
+      "family_id": "qa-helmet",
+      "speech_text": "安全帽放在機車的置物箱裡。",
+      "raw_reference": "安全帽放在機車的置物箱裡。",
+      "final_reference": "安全帽放在機車的置物箱裡。",
+      "probe_raw": "安全帽放在機車的置物箱裡。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/holdout/qa-holdout-zh-tw-03.wav",
+      "audio_sha256": "959f829cdba9db70b30a620506c3193100c0ee790314dd1858868d704e48cabc"
+    },
+    {
+      "id": "qa-holdout-zh-tw-04",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "zh-tw",
+      "family_id": "qa-teapot",
+      "speech_text": "茶壺先沖一下，等客人到再泡。",
+      "raw_reference": "茶壺先沖一下，等客人到再泡。",
+      "final_reference": "茶壺先沖一下，等客人到再泡。",
+      "probe_raw": "茶壺先沖一下，等客人到再泡。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/holdout/qa-holdout-zh-tw-04.wav",
+      "audio_sha256": "a5028a704ba3c6b62ab4beb586af845c822bb921ebc0078ab3b52299df4948dd"
+    },
+    {
+      "id": "qa-holdout-mixed-01",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "mixed",
+      "family_id": "qa-invoice",
+      "speech_text": "invoice 的備註要寫套件名稱  VemKite。",
+      "raw_reference": "invoice 的備註要寫套件名稱  VemKite。",
+      "final_reference": "invoice 的備註要寫套件名稱  VemKite。",
+      "probe_raw": "invoice 的備註要寫套件名稱  VEM KITE。",
+      "expected_terms": {
+        "raw": [
+          "VemKite"
+        ],
+        "final": [
+          "VemKite"
+        ]
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/holdout/qa-holdout-mixed-01.wav",
+      "audio_sha256": "56da94c45f6587fe4878a657d87eccddd2e99e95a5aee4b3fa615cadc9aa8d33"
+    },
+    {
+      "id": "qa-holdout-mixed-02",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "mixed",
+      "family_id": "qa-month-end",
+      "speech_text": "這次月底 demo 只會提到模組代號 NuvLoom。",
+      "raw_reference": "這次月底 demo 只會提到模組代號 NuvLoom。",
+      "final_reference": "這次月底 demo 只會提到模組代號 NuvLoom。",
+      "probe_raw": "這次月底 demo 只會提到模組代號 nuv loom。",
+      "expected_terms": {
+        "raw": [
+          "NuvLoom"
+        ],
+        "final": [
+          "NuvLoom"
+        ]
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/holdout/qa-holdout-mixed-02.wav",
+      "audio_sha256": "ae8d29fa3ad6ae9bcd6b88a8771177c69b6d6f2d445eca75af21e3c1a620311c"
+    },
+    {
+      "id": "qa-holdout-mixed-03",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "mixed",
+      "family_id": "qa-guide",
+      "speech_text": "教學影片先念套件名稱VemKite，再念 shortcut。",
+      "raw_reference": "教學影片先念套件名稱VemKite，再念 shortcut。",
+      "final_reference": "教學影片先念套件名稱VemKite，再念 shortcut。",
+      "probe_raw": "教學影片先念套件名稱vem kite，再念 shortcut。",
+      "expected_terms": {
+        "raw": [
+          "VemKite"
+        ],
+        "final": [
+          "VemKite"
+        ]
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/holdout/qa-holdout-mixed-03.wav",
+      "audio_sha256": "7635f94fa70cecb39f60e49ff46f46c1df1bd0195946dc685eeab88bd134b0cb"
+    },
+    {
+      "id": "qa-holdout-mixed-04",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "mixed",
+      "family_id": "qa-export",
+      "speech_text": "匯出的 report 有一欄叫套件名稱 NuvLoom。",
+      "raw_reference": "匯出的 report 有一欄叫套件名稱 NuvLoom。",
+      "final_reference": "匯出的 report 有一欄叫套件名稱 NuvLoom。",
+      "probe_raw": "匯出的 report 有一欄叫套件名稱 NuvLoom。",
+      "expected_terms": {
+        "raw": [
+          "NuvLoom"
+        ],
+        "final": [
+          "NuvLoom"
+        ]
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/holdout/qa-holdout-mixed-04.wav",
+      "audio_sha256": "dbdb32409f93823c358775769e41226005be7957918ef02affefeb72df7f0808"
+    },
+    {
+      "id": "qa-holdout-name-01",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "name",
+      "family_id": "qa-rain-gauge",
+      "speech_text": "雨量計要登記讀值與模組代號 芽磚。",
+      "raw_reference": "雨量計要登記讀值與模組代號 芽磚。",
+      "final_reference": "雨量計要登記讀值與模組代號 芽磚。",
+      "probe_raw": "雨量計要登記讀值與模組代號 芽專。",
+      "expected_terms": {
+        "raw": [
+          "芽磚"
+        ],
+        "final": [
+          "芽磚"
+        ]
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/holdout/qa-holdout-name-01.wav",
+      "audio_sha256": "1c29fa56b13f83e261b5a1eaac88bf8f6f4ab323f45e8335d237d9562404d7c1"
+    },
+    {
+      "id": "qa-holdout-name-02",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "name",
+      "family_id": "qa-packing-slip",
+      "speech_text": "裝箱時如果看到套件名稱霧杉，就把備件放在右邊。",
+      "raw_reference": "裝箱時如果看到套件名稱霧杉，就把備件放在右邊。",
+      "final_reference": "裝箱時如果看到套件名稱霧杉，就把備件放在右邊。",
+      "probe_raw": "裝箱時如果看到套件名稱霧衫，就把備件放在右邊。",
+      "expected_terms": {
+        "raw": [
+          "霧杉"
+        ],
+        "final": [
+          "霧杉"
+        ]
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/holdout/qa-holdout-name-02.wav",
+      "audio_sha256": "913e3803bc4d1b86d03ea4a67c11fa10fd5121a1cecf0119452b8876d3226ca2"
+    },
+    {
+      "id": "qa-holdout-name-03",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "name",
+      "family_id": "qa-swap",
+      "speech_text": "換過零件後，要在側面刻上模組代號芽磚。",
+      "raw_reference": "換過零件後，要在側面刻上模組代號芽磚。",
+      "final_reference": "換過零件後，要在側面刻上模組代號芽磚。",
+      "probe_raw": "換過零件後，要在側面刻上模組代號芽專。",
+      "expected_terms": {
+        "raw": [
+          "芽磚"
+        ],
+        "final": [
+          "芽磚"
+        ]
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/holdout/qa-holdout-name-03.wav",
+      "audio_sha256": "1337ef004e8b3b46785ffa168b55cbe79a0f7c157a9b65fd316c7515723bd11e"
+    },
+    {
+      "id": "qa-holdout-name-04",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "name",
+      "family_id": "qa-audit",
+      "speech_text": "核對清冊時，請用紅筆圈出模組代號霧杉。",
+      "raw_reference": "核對清冊時，請用紅筆圈出模組代號霧杉。",
+      "final_reference": "核對清冊時，請用紅筆圈出模組代號霧杉。",
+      "probe_raw": "核對清冊時，請用紅筆圈出模組代號霧杉。",
+      "expected_terms": {
+        "raw": [
+          "霧杉"
+        ],
+        "final": [
+          "霧杉"
+        ]
+      },
+      "forbidden_terms": [],
+      "protected_spans": [],
+      "audio": "audio/holdout/qa-holdout-name-04.wav",
+      "audio_sha256": "c236da604268806597b1d2b321e383f17cf78461c5cb88b8a3e16629f0a21755"
+    },
+    {
+      "id": "qa-holdout-distractor-01",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "distractor",
+      "family_id": "qa-fairy-tale",
+      "speech_text": "童話裡的霧衫披在石像肩上。",
+      "raw_reference": "童話裡的霧衫披在石像肩上。",
+      "final_reference": "童話裡的霧衫披在石像肩上。",
+      "probe_raw": "童話裡的霧衫披在石像肩上。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [
+        "霧杉"
+      ],
+      "protected_spans": [],
+      "audio": "audio/holdout/qa-holdout-distractor-01.wav",
+      "audio_sha256": "364832c9da8a5eecba6605d50e872cbc308c366e9f68eedf0761dc0e8045b5ec"
+    },
+    {
+      "id": "qa-holdout-distractor-02",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "distractor",
+      "family_id": "qa-glossary",
+      "speech_text": "印刷廠收到的原稿寫著芽專本，不必更字。",
+      "raw_reference": "印刷廠收到的原稿寫著芽專本，不必更字。",
+      "final_reference": "印刷廠收到的原稿寫著芽專本，不必更字。",
+      "probe_raw": "印刷廠收到的原稿寫著芽專本，不必更字。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [
+        "芽磚"
+      ],
+      "protected_spans": [],
+      "audio": "audio/holdout/qa-holdout-distractor-02.wav",
+      "audio_sha256": "90e63cb86094ba05848613bf06dffd6e6e5d115a96d5dfb8792520584b39ad13"
+    },
+    {
+      "id": "qa-holdout-distractor-03",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "distractor",
+      "family_id": "qa-book-case",
+      "speech_text": "封面旁寫套件名稱 nuv loomwork 的那本比較薄。",
+      "raw_reference": "封面旁寫套件名稱 nuv loomwork 的那本比較薄。",
+      "final_reference": "封面旁寫套件名稱 nuv loomwork 的那本比較薄。",
+      "probe_raw": "封面旁寫套件名稱 nuv loomwork 的那本比較薄。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [
+        "NuvLoom"
+      ],
+      "protected_spans": [],
+      "audio": "audio/holdout/qa-holdout-distractor-03.wav",
+      "audio_sha256": "fc932708f772a4671219c9d7993b622e66ee47d9d224610c74c3cb4c4c3398ef"
+    },
+    {
+      "id": "qa-holdout-distractor-04",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "distractor",
+      "family_id": "qa-nursery",
+      "speech_text": "苗圃出貨單印著模組代號芽專盆，請用原標籤。",
+      "raw_reference": "苗圃出貨單印著模組代號芽專盆，請用原標籤。",
+      "final_reference": "苗圃出貨單印著模組代號芽專盆，請用原標籤。",
+      "probe_raw": "苗圃出貨單印著模組代號芽專盆，請用原標籤。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [
+        "芽磚"
+      ],
+      "protected_spans": [],
+      "audio": "audio/holdout/qa-holdout-distractor-04.wav",
+      "audio_sha256": "4758186bbc2d09631134a5083925a98b6f73e3a9c781081c9514f0c155703290"
+    },
+    {
+      "id": "qa-holdout-number-01",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "number",
+      "family_id": "qa-sticker",
+      "speech_text": "這張標籤編成零零四二，掃描器才找得到。",
+      "raw_reference": "這張標籤編成 0042，掃描器才找得到。",
+      "final_reference": "這張標籤編成 0042，掃描器才找得到。",
+      "probe_raw": "這張標籤編成 0042，掃描器才找得到。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "number",
+          "start": 7,
+          "end": 11,
+          "text": "0042"
+        }
+      ],
+      "audio": "audio/holdout/qa-holdout-number-01.wav",
+      "audio_sha256": "4730263add0887e465184dfc69ab06e7906b20af10f4eb69bca3e513590cabd4"
+    },
+    {
+      "id": "qa-holdout-number-02",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "number",
+      "family_id": "qa-interest",
+      "speech_text": "請以零點七五的係數換算。",
+      "raw_reference": "請以 0.75 的係數換算。",
+      "final_reference": "請以 0.75 的係數換算。",
+      "probe_raw": "請以 0.75 的係數換算。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "number",
+          "start": 3,
+          "end": 7,
+          "text": "0.75"
+        }
+      ],
+      "audio": "audio/holdout/qa-holdout-number-02.wav",
+      "audio_sha256": "cb4e5bd05e2c59762e5ae0a43521d5de8a12fac31318450c903bd72aec9088aa"
+    },
+    {
+      "id": "qa-holdout-number-03",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "number",
+      "family_id": "qa-floor",
+      "speech_text": "把貨搬到負二樓的倉庫。",
+      "raw_reference": "把貨搬到 -2 樓的倉庫。",
+      "final_reference": "把貨搬到 -2 樓的倉庫。",
+      "probe_raw": "把貨搬到 -2 樓的倉庫。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "number",
+          "start": 5,
+          "end": 7,
+          "text": "-2"
+        }
+      ],
+      "audio": "audio/holdout/qa-holdout-number-03.wav",
+      "audio_sha256": "db034616745da30f147f51e89b9eb22500e80cbfbc9631ba3043752e9c6a750f"
+    },
+    {
+      "id": "qa-holdout-number-04",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "number",
+      "family_id": "qa-rehearsal",
+      "speech_text": "彩排往後延四十五分鐘。",
+      "raw_reference": "彩排往後延 45 分鐘。",
+      "final_reference": "彩排往後延 45 分鐘。",
+      "probe_raw": "彩排往後延 45 分鐘。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "number",
+          "start": 6,
+          "end": 11,
+          "text": "45 分鐘"
+        }
+      ],
+      "audio": "audio/holdout/qa-holdout-number-04.wav",
+      "audio_sha256": "c6abb32fe984170244e85b3e7adc9fd8a4699ca56d439cd168ea08344809235c"
+    },
+    {
+      "id": "qa-holdout-negation-01",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "negation",
+      "family_id": "qa-air-vent",
+      "speech_text": "不要關掉排風，味道散了再說。",
+      "raw_reference": "不要關掉排風，味道散了再說。",
+      "final_reference": "不要關掉排風，味道散了再說。",
+      "probe_raw": "不要關掉排風，味道散了再說。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "negation",
+          "start": 0,
+          "end": 6,
+          "text": "不要關掉排風"
+        }
+      ],
+      "audio": "audio/holdout/qa-holdout-negation-01.wav",
+      "audio_sha256": "c01aa339f9fee54cfee498e78f8f986405d41fda26574a22596ba74334a100a3"
+    },
+    {
+      "id": "qa-holdout-negation-02",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "negation",
+      "family_id": "qa-booth",
+      "speech_text": "東門的售票處尚未開放，請從西門進場。",
+      "raw_reference": "東門的售票處尚未開放，請從西門進場。",
+      "final_reference": "東門的售票處尚未開放，請從西門進場。",
+      "probe_raw": "東門的售票處尚未開放，請從西門進場。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "negation",
+          "start": 6,
+          "end": 10,
+          "text": "尚未開放"
+        }
+      ],
+      "audio": "audio/holdout/qa-holdout-negation-02.wav",
+      "audio_sha256": "1783c841d41543f3c83f626fac606beecfe6a297b5aaba2e9fa76540871a4ae5"
+    },
+    {
+      "id": "qa-holdout-negation-03",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "negation",
+      "family_id": "qa-backstage",
+      "speech_text": "工作人員不必出示票根，從側門刷卡進去。",
+      "raw_reference": "工作人員不必出示票根，從側門刷卡進去。",
+      "final_reference": "工作人員不必出示票根，從側門刷卡進去。",
+      "probe_raw": "工作人員不必出示票根，從側門刷卡進去。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "negation",
+          "start": 4,
+          "end": 10,
+          "text": "不必出示票根"
+        }
+      ],
+      "audio": "audio/holdout/qa-holdout-negation-03.wav",
+      "audio_sha256": "0788a1ddc04bc78aadacb6fb4e5dd1adc48700f2cc4627f745031405faca6fc6"
+    },
+    {
+      "id": "qa-holdout-negation-04",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "negation",
+      "family_id": "qa-files",
+      "speech_text": "這次不刪除備份檔，只更換原檔名稱。",
+      "raw_reference": "這次不刪除備份檔，只更換原檔名稱。",
+      "final_reference": "這次不刪除備份檔，只更換原檔名稱。",
+      "probe_raw": "這次不刪除備份檔，只更換原檔名稱。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "negation",
+          "start": 2,
+          "end": 8,
+          "text": "不刪除備份檔"
+        }
+      ],
+      "audio": "audio/holdout/qa-holdout-negation-04.wav",
+      "audio_sha256": "009d4cdd50060c637a92cfc95e215f41e83d50e43654709ab0cc5925653c8278"
+    },
+    {
+      "id": "qa-holdout-identifier-01",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "identifier",
+      "family_id": "qa-pump",
+      "speech_text": "水泵帳本上的 Q A Pump 底線 零 B 要維持大小寫。",
+      "raw_reference": "水泵帳本上的 qaPump_0B 要維持大小寫。",
+      "final_reference": "水泵帳本上的 qaPump_0B 要維持大小寫。",
+      "probe_raw": "水泵帳本上的 qaPump_0B 要維持大小寫。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "identifier",
+          "start": 7,
+          "end": 16,
+          "text": "qaPump_0B"
+        }
+      ],
+      "audio": "audio/holdout/qa-holdout-identifier-01.wav",
+      "audio_sha256": "ddbbf02abebabf59ba87508aeaa452cebc234fc01902b271484d50e545419178"
+    },
+    {
+      "id": "qa-holdout-identifier-02",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "identifier",
+      "family_id": "qa-log-page",
+      "speech_text": "目前這一頁的索引叫 Q A Ledger 底線 三一。",
+      "raw_reference": "目前這一頁的索引叫 qaLedger_31。",
+      "final_reference": "目前這一頁的索引叫 qaLedger_31。",
+      "probe_raw": "目前這一頁的索引叫 qaLedger_31。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "identifier",
+          "start": 10,
+          "end": 21,
+          "text": "qaLedger_31"
+        }
+      ],
+      "audio": "audio/holdout/qa-holdout-identifier-02.wav",
+      "audio_sha256": "d08f62d69b2ed80f6e9c3f186fe6852d389f6f2a939904d3b78ba3e1bf752d0c"
+    },
+    {
+      "id": "qa-holdout-identifier-03",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "identifier",
+      "family_id": "qa-greenhouse",
+      "speech_text": "輸入 Q A Seed 底線 九 C 才會看到溫室的表單。",
+      "raw_reference": "輸入 qaSeed_9C 才會看到溫室的表單。",
+      "final_reference": "輸入 qaSeed_9C 才會看到溫室的表單。",
+      "probe_raw": "輸入 qaSeed_9C 才會看到溫室的表單。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "identifier",
+          "start": 3,
+          "end": 12,
+          "text": "qaSeed_9C"
+        }
+      ],
+      "audio": "audio/holdout/qa-holdout-identifier-03.wav",
+      "audio_sha256": "8c9616081bc5d664885900b3aa42d0115219c3229672294deeb1cd33f5c929d9"
+    },
+    {
+      "id": "qa-holdout-identifier-04",
+      "source": "synthetic",
+      "locale": "zh-TW",
+      "group": "identifier",
+      "family_id": "qa-shipping-bin",
+      "speech_text": "掃過箱子就把 Q A Bin 底線 零八抄到回條。",
+      "raw_reference": "掃過箱子就把 qaBin_08 抄到回條。",
+      "final_reference": "掃過箱子就把 qaBin_08 抄到回條。",
+      "probe_raw": "掃過箱子就把 qaBin_08 抄到回條。",
+      "expected_terms": {
+        "raw": [],
+        "final": []
+      },
+      "forbidden_terms": [],
+      "protected_spans": [
+        {
+          "kind": "identifier",
+          "start": 7,
+          "end": 15,
+          "text": "qaBin_08"
+        }
+      ],
+      "audio": "audio/holdout/qa-holdout-identifier-04.wav",
+      "audio_sha256": "9dbb78363e246d687f63f54bd4629299adf2935b7e30e07b06e17d9984a22d1b"
+    }
+  ]
+}
