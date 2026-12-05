@@ -12,6 +12,7 @@ pub(super) enum Kind {
     T1,
     T2,
     T3,
+    Date,
 }
 
 impl Kind {
@@ -104,6 +105,27 @@ fn renderings(core: &str) -> Option<&'static [char]> {
     }
 }
 
+fn date_value(raw: &str) -> Option<usize> {
+    let unit = |s: &str| {
+        let mut chars = s.chars();
+        let c = chars.next()?;
+        if chars.next().is_some() {
+            return None;
+        }
+        NUMERALS[1..10].iter().position(|&n| n == c).map(|i| i + 1)
+    };
+    match raw.split_once('十') {
+        Some(("一", _)) => None,
+        Some((tens, ones)) => {
+            let tens = if tens.is_empty() { 1 } else { unit(tens)? };
+            let ones = if ones.is_empty() { 0 } else { unit(ones)? };
+            let value = tens * 10 + ones;
+            (value <= 31).then_some(value)
+        }
+        None => unit(raw),
+    }
+}
+
 impl Case {
     pub(super) fn validate(&self) -> Result<(), &'static str> {
         let chars: Vec<_> = self.probe_raw.chars().collect();
@@ -114,18 +136,33 @@ impl Case {
                 return Err("invalid or overlapping span");
             }
             let actual: String = chars[span.start..span.end].iter().collect();
-            if actual != span.raw || !actual.bytes().any(|byte| byte.is_ascii_digit()) {
-                return Err("span raw does not match a numeric slice");
+            if actual != span.raw {
+                return Err("span raw does not match the input slice");
             }
-            if span.kind == Kind::Keep {
-                if span.want != span.raw {
-                    return Err("keep span changes text");
+            match span.kind {
+                Kind::Keep => {
+                    if !actual
+                        .chars()
+                        .any(|c| c.is_ascii_digit() || NUMERALS.contains(&c) || c == '兩')
+                    {
+                        return Err("keep span has no numeric text");
+                    }
+                    if span.want != span.raw {
+                        return Err("keep span changes text");
+                    }
                 }
-            } else {
-                let (_, core, _) = ascii_core(&span.raw).ok_or("invalid numeric core")?;
-                let words = renderings(core).ok_or("numeric value outside the rule range")?;
-                if !words.iter().any(|word| span.want == word.to_string()) {
-                    return Err("reference changes the value or adds formatting");
+                Kind::Date => {
+                    let value = date_value(&span.raw).ok_or("invalid Chinese date numeral")?;
+                    if span.want != value.to_string() {
+                        return Err("date reference changes the value or adds formatting");
+                    }
+                }
+                _ => {
+                    let (_, core, _) = ascii_core(&span.raw).ok_or("invalid numeric core")?;
+                    let words = renderings(core).ok_or("numeric value outside the rule range")?;
+                    if !words.iter().any(|word| span.want == word.to_string()) {
+                        return Err("reference changes the value or adds formatting");
+                    }
                 }
             }
             positions[span.start..span.end].fill(Some(span.start));
@@ -185,8 +222,10 @@ fn local_value(span: &Span, actual: &[char], tier3: bool) -> bool {
     if span.raw.chars().eq(actual.iter().copied()) {
         return true;
     }
-    if span.kind.effective(tier3) == Kind::Keep {
-        return false;
+    match span.kind.effective(tier3) {
+        Kind::Keep => return false,
+        Kind::Date => return span.want.chars().eq(actual.iter().copied()),
+        _ => {}
     }
     let Some((before, core, after)) = ascii_core(&span.raw) else {
         return false;
@@ -220,7 +259,13 @@ fn align(case: &Case, actual: &str, tier3: bool) -> Option<Vec<bool>> {
                 continue;
             }
             let start = offset + fixed.len();
-            let maximum = (start + span.end - span.start).min(actual.len());
+            let width = span.end - span.start;
+            let width = if span.kind == Kind::Date {
+                width.max(2)
+            } else {
+                width
+            };
+            let maximum = (start + width).min(actual.len());
             for end in start + 1..=maximum {
                 let local = &actual[start..end];
                 if !local_value(span, local, tier3) {
@@ -336,5 +381,22 @@ mod tests {
         ambiguous.validate().unwrap();
         assert!(align(&ambiguous, "兩 三個", true).is_none());
         assert_eq!(align(&ambiguous, "兩三個", true), Some(vec![true, true]));
+
+        let date: Case = serde_json::from_str(
+            r#"{"id":"qa-score-date","family_id":"qa-score-date","source":"synthetic","locale":"zh-TW","group":"mixed","probe_raw":"週一，十月二十日","final_reference":"週一，10月20日","spans":[{"kind":"keep","start":1,"end":2,"raw":"一","want":"一"},{"kind":"date","start":3,"end":4,"raw":"十","want":"10"},{"kind":"date","start":5,"end":7,"raw":"二十","want":"20"}]}"#,
+        )
+        .unwrap();
+        date.validate().unwrap();
+        assert_eq!(
+            align(&date, "週一，10月20日", false),
+            Some(vec![true, true, true])
+        );
+        assert_eq!(
+            align(&date, "週一，十月二十日", true),
+            Some(vec![true, false, false])
+        );
+        for invalid in ["週一，10月21日", "週1，10月20日", "週一，10月20號"] {
+            assert!(align(&date, invalid, true).is_none(), "{invalid}");
+        }
     }
 }

@@ -1,6 +1,6 @@
 # Traditional Chinese numerals for macOS dictation
 
-This optional Hex transformation converts numbers in selected Taiwan Mandarin expressions into Chinese numerals. For example, `第2次花了2個月` becomes `第二次花了兩個月`. Dates, times, prices, technical identifiers, and other protected text stay as written. It runs locally after recognition and does not change the speech model, need network or program access, or read dictation history.
+This optional Hex transformation converts numbers in selected Taiwan Mandarin expressions into Chinese numerals. For example, `第2次花了2個月` becomes `第二次花了兩個月`. Complete dates with a Chinese month and day, such as `十二月三號`, become `12月3號`; any year stays as written. Standalone months and days, Chinese weekdays such as `星期一`, and fullwidth-comma lists such as `1，2，3個` stay as written. Times, prices, and technical identifiers remain protected. The transformation runs locally after recognition and does not change the speech model, need network or program access, or read dictation history.
 
 ## Install and enable
 
@@ -19,7 +19,7 @@ If your existing configuration uses network requests or programs, editing the fi
 
 ## Disable or restore
 
-- Set `tier3: false` to leave standalone counters and durations such as `2個月` unchanged. Idioms, approximations, ordinals, and weekdays still convert.
+- Set `tier3: false` to leave standalone counters and durations such as `2個月` unchanged. Date, idiom, approximation, ordinal, and weekday rules still run.
 - To disable all conversions, remove the step from the mode in Output. You can then delete its property, import, and module, or restore your configuration backup.
 
 See the [synthetic evaluation](../../tests/fixtures/numerals-qa/README.md) for coverage and reproduction steps. The evaluation measures text rules and does not test Qwen recognition.
