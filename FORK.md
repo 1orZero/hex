@@ -118,6 +118,8 @@ anomalyco/hex#1734, so the fork no longer carries it in `crates/capture/build.rs
 - `src/personal_commands/tests/personalization_eval.rs` and
   `src/transcription/gguf_session/personalization_eval.rs`: the macOS QuickJS and Whisper evaluation tests.
 - `tests/fixtures/personalization-qa/`: the sealed synthetic corpus, example rule, and evaluation instructions.
+- [Optional macOS numerals transform](fork/transforms/README.md) and its
+  [synthetic text evaluation](tests/fixtures/numerals-qa/README.md).
 - `src/fork/screen_text.rs`, `src/fork/screen_text.swift`, `src/fork/screen_text/transformation_tests.rs`, and
   `tests/fixtures/fork/qa-screen-text.png`: screen text (see "Screen text").
 - `src/rune_ui/fork_output.rs`: the Output switches (see "Output switches").

@@ -3,6 +3,8 @@ use sha2::{Digest, Sha256};
 use std::io::{BufWriter, Write};
 use std::os::unix::fs::OpenOptionsExt;
 
+mod numerals;
+
 const ID: &str = "qa-canonical-name";
 const TEMPLATE: &str = include_str!("../../../tests/fixtures/personalization-qa/candidate.ts");
 const LEXICON: &str = include_str!("../../../tests/fixtures/personalization-qa/lexicon.json");
