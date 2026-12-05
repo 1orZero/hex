@@ -570,7 +570,8 @@ A Capy automation runs `~/.hex-fork/repo/fork/daily.sh` every day at 22:00 Asia/
    (the merge, or `origin/stable`). The iPhone still checks its candidate against `state/ios-installed`.
    These receipts are under `~/.hex-fork/`.
 4. Build the Mac app from `stable` and the iPhone app from `ios-stable`. Each merge is pushed only after
-   its own app builds.
+   its own app builds. In the staging worktree, `fork/lib/ios.sh` also rewrites the app and keyboard
+   bundle IDs that `scripts/audit-ios-privacy.py` checks in the Release build.
 5. Push the merges: `stable`'s to `origin/stable` (if the branch refuses direct pushes, through a pull
    request merged with `gh pr merge --match-head-commit`), `ios-stable`'s directly to
    `origin/ios-stable`.

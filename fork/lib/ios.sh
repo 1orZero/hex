@@ -155,7 +155,7 @@ ios_checkout() {
 # and installs beside the official one. The version is the App Store tag's, as
 # upstream's App Store build stamps it (ios/ci_scripts/ci_post_clone.sh).
 ios_rewrite_identity() {
-  local ios=$ios_src/ios upstream file version=${ios_release#ios-beta-appstore-}
+  local ios=$ios_src/ios upstream file rewrite audit=$ios_src/scripts/audit-ios-privacy.py version=${ios_release#ios-beta-appstore-}
   case $ios_prefix in
     "" | *[!A-Za-z0-9.-]*) log "ERROR HEX_FORK_IOS_BUNDLE_PREFIX '$ios_prefix' is not a bundle ID"; return 1 ;;
   esac
@@ -166,10 +166,14 @@ ios_rewrite_identity() {
   case $upstream in
     "" | *[!A-Za-z0-9.-]*) log "ERROR could not read the HEXMobile bundle ID from ios/project.yml"; return 1 ;;
   esac
+  rewrite="s/$(printf '%s' "$upstream" | sed 's/\./\\./g')/$ios_prefix/g"
+  if [ -f "$audit" ]; then
+    sed -i '' "$rewrite" "$audit" || return 1
+  fi
   grep -rlF --include='*.swift' --include='*.entitlements' --include=project.yml "$upstream" "$ios" |
     grep -v '/HEXMobileTests/' |
     while IFS= read -r file; do
-      sed -i '' "s/$(printf '%s' "$upstream" | sed 's/\./\\./g')/$ios_prefix/g" "$file"
+      sed -i '' "$rewrite" "$file"
     done
   if grep -rlF --include='*.swift' --include='*.entitlements' --include=project.yml "$upstream" "$ios" | grep -qv '/HEXMobileTests/'; then
     log "ERROR $upstream is still referenced in $ios"
