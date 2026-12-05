@@ -41,8 +41,10 @@ mod chunker;
 mod echo_words;
 #[cfg(all(test, target_os = "macos"))]
 mod fork_timing_tests;
+mod progress;
 pub(super) use chunker::{CHUNK_OVERLAP, Chunk, Chunker, FloorTransitions, ms_samples};
 pub(super) use echo_words::suppress_microphone_utterances;
+pub use progress::snapshot as final_progress;
 
 const RATE: usize = 16_000;
 const FRAME: usize = RATE / 50;
@@ -1257,6 +1259,7 @@ pub(super) fn transcribe_timed(
     .unwrap_or_default()
         / 1_000;
     let mut tracks = Vec::new();
+    let mut progress = progress::Run::begin(directory, manifest, &rolled);
     for (source, track) in [
         (MeetingSource::System, &manifest.system),
         (MeetingSource::Microphone, &manifest.microphone),
@@ -1266,13 +1269,15 @@ pub(super) fn transcribe_timed(
             Some(transcript) => transcript,
             None => {
                 envelope.clear(source);
-                transcribe_file_at(
-                    |chunk| model.transcribe_blocking(&chunk.samples),
+                let transcript = transcribe_file_at(
+                    |chunk| progress.after(chunk, model.transcribe_blocking(&chunk.samples)),
                     &directory.join(&track.file),
                     TrackTranscript::new(source, track_origin_ms),
                     track_origin_ms.saturating_sub(origin_ms),
                     &mut envelope,
-                )?
+                )?;
+                progress.track_done(&directory.join(&track.file));
+                transcript
             }
         };
         tracks.push(transcript);
