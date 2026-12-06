@@ -73,27 +73,30 @@ pub(super) fn placement(spot: Spot) -> Option<OverlayPlacement> {
     Some(placement)
 }
 
-/// The words as one paragraph, and where the tentative part starts in it. A
+/// Whether the words come from Qwen-Audio 3.1 streaming, whose tentative
+/// text is the next sentence with no leading space.
+fn qwen_stream() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use crate::fork::dropline::Cloud;
+        crate::fork::dropline::cloud() == Some(Cloud::Qwen(crate::fork::qwen3::Model::Stream))
+    }
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
+/// The words as one paragraph, and where the tentative part starts in it.
+/// With `sentences` (Qwen) they join the way the transcript joins them. A
 /// local model's tentative text continues its stable text as decoded (a space
 /// when a word starts, none inside a word or before punctuation), so it is
-/// appended as is. Qwen's tentative text is the next sentence, with no space,
-/// so after a finished sentence the words are joined like the transcript.
-pub(super) fn paragraph(stable: &str, tentative: &str) -> (String, usize) {
+/// appended as is.
+pub(super) fn paragraph(stable: &str, tentative: &str, sentences: bool) -> (String, usize) {
     let stable = stable.trim();
     let tentative = tentative.trim_end();
-    let decimal = stable
-        .strip_suffix('.')
-        .is_some_and(|before| before.ends_with(|c: char| c.is_ascii_digit()))
-        && tentative.starts_with(|c: char| c.is_ascii_digit());
-    let next_sentence = stable.ends_with(['.', '!', '?', '…', '。', '！', '？'])
-        && tentative.starts_with(char::is_alphanumeric)
-        && !decimal;
-    let content = if stable.is_empty() {
-        tentative.trim_start().to_owned()
-    } else if next_sentence {
+    let content = if sentences {
         crate::transcription::cjk_spacing::join_pieces([stable, tentative])
     } else {
-        format!("{stable}{tentative}")
+        format!("{stable}{tentative}").trim_start().to_owned()
     };
     let at = content.len() - tentative.trim().len();
     (content, at)
@@ -122,7 +125,7 @@ pub(super) fn view(state: &Plate, p: &Paint, down: bool) -> El {
     if state.stable.trim().is_empty() && state.tentative.trim().is_empty() {
         return root;
     }
-    let (content, at) = paragraph(&state.stable, &state.tentative);
+    let (content, at) = paragraph(&state.stable, &state.tentative, qwen_stream());
     let spans = [(0, at, p.text()), (at, content.len(), p.faint())]
         .into_iter()
         .filter(|(start, end, _)| start < end)
@@ -269,26 +272,31 @@ mod tests {
 
     #[test]
     fn the_paragraph_joins_like_the_transcript() {
+        let joined = |stable, tentative| paragraph(stable, tentative, true);
         assert_eq!(
-            paragraph("So the plan", " is to"),
+            joined("So the plan", " is to"),
             ("So the plan is to".into(), 12)
         );
-        assert_eq!(paragraph("今天", "天氣"), ("今天天氣".into(), 6));
-        assert_eq!(paragraph("Hello.", "World"), ("Hello. World".into(), 7));
-        assert_eq!(paragraph("so", ""), ("so".into(), 2));
+        assert_eq!(joined("今天", "天氣"), ("今天天氣".into(), 6));
+        assert_eq!(joined("Hello.", "World"), ("Hello. World".into(), 7));
+        assert_eq!(joined("so", ""), ("so".into(), 2));
+        assert_eq!(joined("Hello", "world"), ("Hello world".into(), 6));
+        assert_eq!(joined("Done.", "3 more"), ("Done. 3 more".into(), 6));
     }
 
     #[test]
     fn local_partials_keep_the_decoders_spacing() {
-        assert_eq!(paragraph("Hello", ", world"), ("Hello, world".into(), 5));
-        assert_eq!(paragraph("Hel", "lo there"), ("Hello there".into(), 3));
-        assert_eq!(paragraph("It is 3.", "5 now"), ("It is 3.5 now".into(), 8));
-        assert_eq!(paragraph("", " so the"), ("so the".into(), 0));
-        assert_eq!(paragraph("Done.", "3 more"), ("Done. 3 more".into(), 6));
+        let local = |stable, tentative| paragraph(stable, tentative, false);
         assert_eq!(
-            paragraph("你好。", "Let's go"),
-            ("你好。Let's go".into(), 9)
+            local("So the plan", " is to"),
+            ("So the plan is to".into(), 12)
         );
+        assert_eq!(local("今天", "天氣"), ("今天天氣".into(), 6));
+        assert_eq!(local("Hello", ", world"), ("Hello, world".into(), 5));
+        assert_eq!(local("Hel", "lo there"), ("Hello there".into(), 3));
+        assert_eq!(local("It is 3.", "5 now"), ("It is 3.5 now".into(), 8));
+        assert_eq!(local("", " so the"), ("so the".into(), 0));
+        assert_eq!(local("so", ""), ("so".into(), 2));
     }
 
     #[test]

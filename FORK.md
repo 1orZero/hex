@@ -640,8 +640,8 @@ Upstream's live text plate (Labs › Live text) shows one line and cuts the star
   is 560 × 144 pt. The plate starts at the HUD and grows away from it: down when the HUD is at the top of
   the screen (`Spot::Global { below: true }`, or `Spot::Edge` at the top), up when it is at the bottom.
 - A local model's tentative words are appended as decoded (its spacing, punctuation and word pieces are kept).
-  Qwen's tentative words are the next sentence with no leading space, so after a finished sentence they
-  are joined with the transcript's spacing.
+  While Qwen-Audio 3.1 streaming is selected (`fork::dropline::cloud()`), the settled sentences and the
+  current one, which has no leading space, are joined with the transcript's spacing.
 - Failure notices and the cancel confirmation stay on one line beside the HUD.
 - There is no setting: Labs › Live text on means wrapped. Windows and Linux keep upstream's one line.
 - No golden scene draws the plate, so the goldens are unchanged.
