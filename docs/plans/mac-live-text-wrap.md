@@ -101,7 +101,7 @@ use crate::rune_ui::controls::Paint;
   - `Spot::Global { x, y, below }` → `OverlayPlacement::Rect { x: x - WIDTH / 2.0, y: if below { y - PAD } else { y - SIZE.1 + PAD }, width: WIDTH, height: SIZE.1 }`；`grows_down = below`。
   - `placement` 與 `view` 都在 App 執行緒上執行，且 `apply` 一定在同一次 overlay update 中、`show` 之前呼叫，因此下一次繪製讀到的方向即為這次放置的方向。
 - `pub(super) fn paragraph(stable: &str, tentative: &str) -> (String, usize)`：回傳 `(段落文字, tentative 起點的 byte 位置)`。以 `crate::transcription::cjk_spacing::join_pieces([stable, tentative])` 串接（中文之間不加空格，拉丁字之間補一個空格；Qwen 的 `tentative` 沒有開頭空格，本機模型有，兩者結果一致）。tentative 起點 = `段落長度 − tentative.trim().len()`；`tentative` 為空白時等於段落長度。
-  實作時依 PR 審查修正：本機模型的 `tentative` 是解碼文字的延續（詞中、標點前沒有空格），一律直接接在 `stable` 之後；只有 `stable` 以句末標點結尾、`tentative` 沒有開頭空白且以字母開頭時（Qwen 的下一句），才用 `join_pieces` 串接。`tentative` 起點的算法不變。
+  實作時依 PR 審查修正：本機模型的 `tentative` 是解碼文字的延續（詞中、標點前沒有空格），一律直接接在 `stable` 之後；只有 `stable` 以句末標點結尾、`tentative` 沒有開頭空白且以字母或數字開頭（小數如 `3.` 接 `5` 除外；Qwen 的下一句）時，才用 `join_pieces` 串接。`tentative` 起點的算法不變。
 - `pub(super) fn view(state: &Plate, p: &Paint, down: bool) -> El`：
   1. 外層：`col().key("live-text").w_full().h_full().items_center().px(4.0).py(PAD).hover_motion_within(Anim::INSTANT, Anim::INSTANT)`；`!down` 時再加 `.justify_end()`。
   2. `state.failure` 有值時：沿用 upstream 的一行寫法，將 `text(failure).key("failure").truncate().font(p.k.ty.ui).color(p.danger())` 放入 `super::plate(p, line)` 後回傳。

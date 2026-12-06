@@ -81,9 +81,13 @@ pub(super) fn placement(spot: Spot) -> Option<OverlayPlacement> {
 pub(super) fn paragraph(stable: &str, tentative: &str) -> (String, usize) {
     let stable = stable.trim();
     let tentative = tentative.trim_end();
-    let next_sentence = !tentative.starts_with(char::is_whitespace)
-        && stable.ends_with(['.', '!', '?', '…', '。', '！', '？'])
-        && tentative.chars().next().is_some_and(char::is_alphabetic);
+    let decimal = stable
+        .strip_suffix('.')
+        .is_some_and(|before| before.ends_with(|c: char| c.is_ascii_digit()))
+        && tentative.starts_with(|c: char| c.is_ascii_digit());
+    let next_sentence = stable.ends_with(['.', '!', '?', '…', '。', '！', '？'])
+        && tentative.starts_with(char::is_alphanumeric)
+        && !decimal;
     let content = if stable.is_empty() {
         tentative.trim_start().to_owned()
     } else if next_sentence {
@@ -280,6 +284,7 @@ mod tests {
         assert_eq!(paragraph("Hel", "lo there"), ("Hello there".into(), 3));
         assert_eq!(paragraph("It is 3.", "5 now"), ("It is 3.5 now".into(), 8));
         assert_eq!(paragraph("", " so the"), ("so the".into(), 0));
+        assert_eq!(paragraph("Done.", "3 more"), ("Done. 3 more".into(), 6));
         assert_eq!(
             paragraph("你好。", "Let's go"),
             ("你好。Let's go".into(), 9)
