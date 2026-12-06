@@ -91,12 +91,16 @@ fn qwen_stream() -> bool {
 /// when a word starts, none inside a word or before punctuation), so it is
 /// appended as is.
 pub(super) fn paragraph(stable: &str, tentative: &str, sentences: bool) -> (String, usize) {
-    let stable = stable.trim();
     let tentative = tentative.trim_end();
     let content = if sentences {
         crate::transcription::cjk_spacing::join_pieces([stable, tentative])
     } else {
-        format!("{stable}{tentative}").trim_start().to_owned()
+        let tentative = if stable.ends_with(char::is_whitespace) {
+            tentative.trim_start()
+        } else {
+            tentative
+        };
+        format!("{stable}{tentative}").trim().to_owned()
     };
     let at = content.len() - tentative.trim().len();
     (content, at)
@@ -296,6 +300,15 @@ mod tests {
         assert_eq!(local("Hel", "lo there"), ("Hello there".into(), 3));
         assert_eq!(local("It is 3.", "5 now"), ("It is 3.5 now".into(), 8));
         assert_eq!(local("", " so the"), ("so the".into(), 0));
+        assert_eq!(
+            local("hello there ", "world"),
+            ("hello there world".into(), 12)
+        );
+        assert_eq!(
+            local("hello there ", " world"),
+            ("hello there world".into(), 12)
+        );
+        assert_eq!(local("so ", ""), ("so".into(), 2));
         assert_eq!(local("so", ""), ("so".into(), 2));
     }
 
