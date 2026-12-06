@@ -256,7 +256,7 @@ with the key and stores nothing when that fails. Only `dashscope.aliyuncs.com` a
   sent, finish-task goes out, and the run is parked; `wait` takes its result (10 s at most, within the
   budget) — the "handoff" path. Any other clip, or a failure a resend can mend, is sent whole on a new
   connection as Ogg Opus in 3,200-byte frames (178 s at most) — the "resend" path. A cancelled recording's
-  session ends at the cancel (the `cancel` hook below), or on its own after 15 s idle. Key refusals, 429, task failures, and
+  session ends at the cancel (the `cancel` hook above), or on its own after 15 s idle. Key refusals, 429, task failures, and
   too-long clips are not resent, also when they happen while recording: the failed session is parked and
   its failure is the answer. `hex dictation start` takes the hotkey's capture path, so it streams and hands off like a hotkey
   recording; only a local API (`POST /dictations`) recording never streams (`begin_stream` runs for hotkey

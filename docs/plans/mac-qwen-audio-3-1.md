@@ -62,14 +62,14 @@
 2. **表單**（`Picker · Qwen 表單`）：與 #60 相同，僅將名稱改為「Qwen（阿里雲百煉）」。驗證中與驗證失敗的畫面及文字不變（#60 設計稿的 `Picker · Qwen3 金鑰無效` 同樣更換名稱）。
 3. **已儲存**（`Picker · Qwen 串流使用中`）：服務列顯示「Qwen（阿里雲百煉）」，下方灰字為主機，右側為「刪除」。下方三個模型列向右縮排 16 px，依序為「Qwen-Audio 3.1 串流」「Qwen-Audio 3.1 非即時」「Qwen3-ASR-Flash」（與 iOS 選單順序相同），右側顯示「使用」或藍點加「使用中」。模型列不附說明文字，儲存後不會自動選用。
 4. **使用**：點擊模型列的「使用」後，該模型成為聽寫服務並關閉選擇器；Dropline 取消選用；原本使用中的本機模型改為顯示「失敗時改用」。
-5. **上次失敗**（`Picker · Qwen 上次失敗`）：最近一次 Qwen 聽寫退回本機時，使用中的模型列名稱下方會多一行黃字「<多久前>改用 <本機模型>：<原因>」，於下一次 Qwen 成功時消失。這筆紀錄只保存在記憶體中，重開 App 後不保留（與 #60 相同），三個模型共用同一筆退回紀錄。
+5. **上次失敗**（`Picker · Qwen 上次失敗`）：最近一次 Qwen 聽寫退回本機時，使用中的模型列名稱下方會多一行黃字「<多久前>改用 <本機模型>：<原因>」，於該模型下一次成功回答時消失（本機或 Dropline 的聽寫成功不會清除）。這筆紀錄只保存在記憶體中，重開 App 後不保留（與 #60 相同），依模型各存一筆，黃字顯示在失敗的那個模型列（§18 第 4 項）。
 6. **刪除**：點選服務列的「刪除」→ 出現紅色「確定刪除？」→ 刪除金鑰與設定檔，三個模型列一併消失並回到未新增狀態。若刪除時正在使用中，則切回本機模型。
-7. **General**（`General · Qwen 串流使用中`、`General · Qwen 上次失敗`）：Speech model 的值為使用中的模型名稱（例如「Qwen-Audio 3.1 串流」），下方為灰字「失敗時改用 <本機模型>」或黃字退回原因（既有邏輯）。開關列包含「使用 Dropline 辨識」（已設定 Dropline 時）與「使用 Qwen 辨識」（已設定 Qwen 時）。開啟「使用 Qwen 辨識」會選用上次選擇的模型（未曾選過時為 Qwen3-ASR-Flash），並關閉 Dropline；關閉時回到本機模型。
+7. **General**（`General · Qwen 串流使用中`、`General · Qwen 上次失敗`）：Speech model 的值為使用中的模型名稱（例如「Qwen-Audio 3.1 串流」），下方為灰字「失敗時改用 <本機模型>」或黃字退回原因（既有邏輯；General 只在使用中的模型就是失敗的模型時顯示黃字）。開關列包含「使用 Dropline 辨識」（已設定 Dropline 時）與「使用 Qwen 辨識」（已設定 Qwen 時）。開啟「使用 Qwen 辨識」會選用上次選擇的模型（未曾選過時為 Qwen3-ASR-Flash），並關閉 Dropline；關閉時回到本機模型。
 8. **串流模型的聽寫**（按住快速鍵）：
    - 錄音成為有效錄音（超過按住門檻）後開始連線，從錄音的第一個樣本（含 pre-roll）開始送出。
    - Labs › Live text 開啟時，HUD 的即時文字區顯示 DashScope 的結果：已結束的句子為 stable，還在說的句子為 tentative，皆轉成正體中文。畫面沿用 upstream 既有實作，未修改。關閉時不顯示，但錄音期間仍持續串流（D1）。
    - 放開後插入同一條連線的最終文字；失敗時依第 7 節重送或退回。
-   - `hex dictation start`／`stop` 與快速鍵走同一條 `RecognitionControl::Capture` 路徑（`CaptureKind::Hotkey`），因此同樣串流並交接。只有 local API `POST /dictations` 這類 programmatic 錄音（`start_programmatic`）upstream 原先即不串流（`begin_stream` 僅對快速鍵錄音呼叫），放開後直接整段重送。一般取消的錄音其 session 在取消時即結束（§18），因此 programmatic 錄音不會接到它；保留取消文字的 `CancelSpoken` 路徑除外（§18.1 已知限制）。
+   - `hex dictation start`／`stop` 與快速鍵走同一條 `RecognitionControl::Capture` 路徑（`CaptureKind::Hotkey`），因此同樣串流並交接。只有 local API `POST /dictations` 這類 programmatic 錄音（`start_programmatic`）upstream 原先即不串流（`begin_stream` 僅對快速鍵錄音呼叫），放開後直接整段重送。一般取消的錄音其 session 在取消時即結束（§18），因此 programmatic 錄音不會接到它；保留取消文字的 `CancelSpoken` 路徑除外（§18 第 1 項已知限制）。
 9. **非即時模型與 Qwen3-ASR-Flash 的聽寫**：錄音中不連線、不顯示即時文字，放開後送出單次請求。
 10. **History**：Speech model 欄位顯示模型名稱；退回本機時顯示「<本機模型>（<模型名稱> 失敗後改用）」，例如「Qwen3-ASR 0.6B（Qwen-Audio 3.1 串流 失敗後改用）」。
 11. **其他不變**：會議、Annotate、`/transcriptions`、`/streams` 維持使用本機模型；從選單列改選本機模型時，Dropline 與 Qwen 皆取消選用；設定不寫入 `settings.json`，因此沒有 `hex settings` key。
@@ -691,7 +691,7 @@ git diff origin/stable --stat
 git diff origin/stable --stat -- ':!src/fork' ':!src/rune_ui/fork_dropline*' ':!FORK.md' ':!docs'
 ```
 
-最後一行指令只能列出 `build.rs`（1 行）。
+最後一行指令只能列出 `build.rs`（1 行）與 `src/dictation.rs`（6 行，§18 第 1 項）。
 
 Live 測試（金鑰只放在環境變數中，不寫入檔案、指令紀錄或回報）：
 

@@ -180,9 +180,15 @@ mod tests {
         }
         assert!(scripted::audio_bytes_sent() > 0);
         let id = capture.started_at().unwrap().as_nanos();
+        assert!(
+            !qwen3::live::feed(id, &[0.25; 160]),
+            "the recording's session is open"
+        );
         capture.cancel();
-        let _demand = crate::dictation::live_text::demand();
-        assert_eq!(qwen3::live::partial(id), None, "the session is gone");
+        assert!(
+            qwen3::live::feed(id, &[0.25; 160]),
+            "the cancel ended it: feeding opens a new one"
+        );
         qwen3::select_for_test(false);
         qwen3::use_model_for_test(Model::Qwen3);
         scripted::stop();
