@@ -73,10 +73,24 @@ pub(super) fn placement(spot: Spot) -> Option<OverlayPlacement> {
     Some(placement)
 }
 
-/// The words as one paragraph the way the transcript joins them, and where
-/// the tentative part starts in it.
+/// The words as one paragraph, and where the tentative part starts in it. A
+/// local model's tentative text continues its stable text as decoded (a space
+/// when a word starts, none inside a word or before punctuation), so it is
+/// appended as is. Qwen's tentative text is the next sentence, with no space,
+/// so after a finished sentence the words are joined like the transcript.
 pub(super) fn paragraph(stable: &str, tentative: &str) -> (String, usize) {
-    let content = crate::transcription::cjk_spacing::join_pieces([stable, tentative]);
+    let stable = stable.trim();
+    let tentative = tentative.trim_end();
+    let next_sentence = !tentative.starts_with(char::is_whitespace)
+        && stable.ends_with(['.', '!', '?', '…', '。', '！', '？'])
+        && tentative.chars().next().is_some_and(char::is_alphabetic);
+    let content = if stable.is_empty() {
+        tentative.trim_start().to_owned()
+    } else if next_sentence {
+        crate::transcription::cjk_spacing::join_pieces([stable, tentative])
+    } else {
+        format!("{stable}{tentative}")
+    };
     let at = content.len() - tentative.trim().len();
     (content, at)
 }
@@ -258,6 +272,18 @@ mod tests {
         assert_eq!(paragraph("今天", "天氣"), ("今天天氣".into(), 6));
         assert_eq!(paragraph("Hello.", "World"), ("Hello. World".into(), 7));
         assert_eq!(paragraph("so", ""), ("so".into(), 2));
+    }
+
+    #[test]
+    fn local_partials_keep_the_decoders_spacing() {
+        assert_eq!(paragraph("Hello", ", world"), ("Hello, world".into(), 5));
+        assert_eq!(paragraph("Hel", "lo there"), ("Hello there".into(), 3));
+        assert_eq!(paragraph("It is 3.", "5 now"), ("It is 3.5 now".into(), 8));
+        assert_eq!(paragraph("", " so the"), ("so the".into(), 0));
+        assert_eq!(
+            paragraph("你好。", "Let's go"),
+            ("你好。Let's go".into(), 9)
+        );
     }
 
     #[test]
