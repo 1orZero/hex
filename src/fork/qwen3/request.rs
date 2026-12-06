@@ -133,8 +133,13 @@ pub(super) fn terms(vocabulary: &[String]) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
-/// The request body; `TooLong` when the Data URI passes the model's limit.
-pub(super) fn body(ogg: &[u8], terms: Option<&str>) -> Result<Vec<u8>, Failure> {
+/// The request body; `TooLong` when the Data URI passes the model's limit. `language` is
+/// Qwen3-ASR-Flash's `asr_options.language`.
+pub(super) fn body(
+    ogg: &[u8],
+    terms: Option<&str>,
+    language: Option<&str>,
+) -> Result<Vec<u8>, Failure> {
     let uri = format!("data:audio/ogg;base64,{}", base64(ogg));
     if uri.len() > MAX_URI_BYTES {
         return Err(Failure::TooLong);
@@ -147,11 +152,15 @@ pub(super) fn body(ogg: &[u8], terms: Option<&str>) -> Result<Vec<u8>, Failure> 
         "role": "user",
         "content": [{"type": "input_audio", "input_audio": {"data": uri}}],
     }));
+    let mut asr_options = json!({"enable_itn": true});
+    if let Some(language) = language {
+        asr_options["language"] = json!(language);
+    }
     let body = json!({
         "model": super::Model::Qwen3.id(),
         "messages": messages,
         "stream": false,
-        "asr_options": {"enable_itn": true},
+        "asr_options": asr_options,
     });
     serde_json::to_vec(&body).map_err(|_| Failure::InvalidResponse)
 }
@@ -325,7 +334,20 @@ pub(super) fn check_key(transport: &dyn Transport, host: &str, key: &str) -> Res
 
 /// The streaming and batch models' `parameters.vocabulary`: each word at weight 5, trimmed,
 /// without duplicates (compared in lower case), at most 2,000 in order, each at most 64 characters.
+#[cfg(test)]
 pub(super) fn hotwords(vocabulary: &[String]) -> Option<serde_json::Map<String, Value>> {
+    weighted_hotwords(vocabulary, &[])
+}
+
+/// [`hotwords`] with the words in `super_words` (compared in lower case) at the super weight.
+pub(super) fn weighted_hotwords(
+    vocabulary: &[String],
+    super_words: &[String],
+) -> Option<serde_json::Map<String, Value>> {
+    let supers: std::collections::HashSet<String> = super_words
+        .iter()
+        .map(|word| word.trim().to_lowercase())
+        .collect();
     let mut seen = std::collections::HashSet::new();
     let mut words = serde_json::Map::new();
     for term in vocabulary.iter().map(|term| term.trim()) {
@@ -336,7 +358,12 @@ pub(super) fn hotwords(vocabulary: &[String]) -> Option<serde_json::Map<String, 
             break;
         }
         if seen.insert(term.to_lowercase()) {
-            words.insert(term.to_owned(), json!(HOTWORD_WEIGHT));
+            let weight = if supers.contains(&term.to_lowercase()) {
+                super::settings::SUPER_WEIGHT
+            } else {
+                u64::from(HOTWORD_WEIGHT)
+            };
+            words.insert(term.to_owned(), json!(weight));
         }
     }
     (!words.is_empty()).then_some(words)
@@ -430,7 +457,7 @@ mod tests {
     #[test]
     fn the_body_carries_the_words_and_the_audio() {
         let ogg: Vec<u8> = (0..=255).collect();
-        let body = body(&ogg, Some("qa-甲, Dropline")).unwrap();
+        let body = body(&ogg, Some("qa-甲, Dropline"), None).unwrap();
         let json: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json["model"], "qwen3-asr-flash");
         assert_eq!(json["stream"], false);
@@ -450,7 +477,7 @@ mod tests {
 
     #[test]
     fn the_body_leaves_out_the_system_message_without_words() {
-        let body = body(b"qa", None).unwrap();
+        let body = body(b"qa", None, None).unwrap();
         let json: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json["messages"].as_array().unwrap().len(), 1);
         assert_eq!(json["messages"][0]["role"], "user");
@@ -458,12 +485,40 @@ mod tests {
     }
 
     #[test]
+    fn super_words_weigh_fifty_and_the_rest_five() {
+        let words = ["qa-甲", "Dropline", "qa-乙", "DROPLINE"].map(String::from);
+        let supers = [" DROPLINE ".to_owned()];
+        assert_eq!(
+            weighted_hotwords(&words, &supers),
+            Some(Map::from_iter([
+                ("qa-甲".to_owned(), json!(5)),
+                ("Dropline".to_owned(), json!(50)),
+                ("qa-乙".to_owned(), json!(5)),
+            ]))
+        );
+        assert_eq!(weighted_hotwords(&[], &supers), None);
+    }
+
+    #[test]
+    fn qwen3_sends_the_language_only_when_it_is_not_auto() {
+        let options = |language: Option<&str>| -> Value {
+            let body = body(b"qa", None, language).unwrap();
+            serde_json::from_slice::<Value>(&body).unwrap()["asr_options"].clone()
+        };
+        assert_eq!(
+            options(Some("yue")),
+            json!({"enable_itn": true, "language": "yue"})
+        );
+        assert_eq!(options(None), json!({"enable_itn": true}));
+    }
+
+    #[test]
     fn a_data_uri_over_ten_mebibytes_is_too_long() {
         assert_eq!(
-            body(&vec![0; 7_900_000], None).err(),
+            body(&vec![0; 7_900_000], None, None).err(),
             Some(Failure::TooLong)
         );
-        assert!(body(&vec![0; 10_000], None).is_ok());
+        assert!(body(&vec![0; 10_000], None, None).is_ok());
     }
 
     #[test]
@@ -785,9 +840,14 @@ mod tests {
         crate::fork::dropline::audio::ogg_opus(&kept).unwrap()
     }
 
-    fn live_dictate(host: &str, key: &str, terms: Option<&str>) -> Result<String, Failure> {
+    fn live_dictate(
+        host: &str,
+        key: &str,
+        terms: Option<&str>,
+        language: Option<&str>,
+    ) -> Result<String, Failure> {
         let ogg = live_clip();
-        let body = body(&ogg, terms).unwrap();
+        let body = body(&ogg, terms, language).unwrap();
         let started = Instant::now();
         let result = recognize(&client::Http, host, key, body, ogg.len(), terms, later());
         println!(
@@ -807,7 +867,7 @@ mod tests {
         let Some((host, key)) = live_key() else {
             return;
         };
-        let text = live_dictate(&host, &key, None).unwrap();
+        let text = live_dictate(&host, &key, None, None).unwrap();
         println!("text length: {}", text.chars().count());
         let expect = std::env::var("QWEN3_LIVE_EXPECT").unwrap_or_else(|_| "測試".into());
         assert!(!text.is_empty());
@@ -835,7 +895,20 @@ mod tests {
         };
         let words = ["qa-珺珺", "Dropline"].map(String::from);
         let terms = terms(&words);
-        let result = live_dictate(&host, &key, terms.as_deref());
+        let result = live_dictate(&host, &key, terms.as_deref(), None);
         assert!(result.is_ok(), "the server refused the system message");
+    }
+
+    #[test]
+    #[ignore = "needs DASHSCOPE_API_KEY and QWEN3_LIVE_WAV"]
+    fn live_qwen3_accepts_the_language() {
+        let Some((host, key)) = live_key() else {
+            return;
+        };
+        let result = live_dictate(&host, &key, None, Some("zh"));
+        assert!(
+            result.is_ok(),
+            "the server refused asr_options.language: {result:?}"
+        );
     }
 }

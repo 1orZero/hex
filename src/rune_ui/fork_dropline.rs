@@ -7,6 +7,8 @@
 
 #[cfg(target_os = "macos")]
 mod qwen3;
+#[cfg(target_os = "macos")]
+mod qwen3_settings;
 
 #[cfg(not(target_os = "macos"))]
 mod other {

@@ -6,17 +6,21 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
+use super::settings::Settings;
+
 /// 100 ms of 16 kHz audio, the least a capture chunk sends.
 pub(super) const CHUNK_SAMPLES: usize = 1_600;
 /// The bytes of the Ogg stream one resend frame carries.
 pub(super) const RESEND_BYTES: usize = 3_200;
 
 /// The run-task frame: `format` is `pcm` while recording, `opus` for a resent
-/// recording. Filler words are never filtered; the dictionary is optional.
+/// recording. The dictionary is optional; `settings` adds the filler removal, the language hint,
+/// and the precompiled vocabulary ID.
 pub(super) fn run_task(
     task_id: &str,
     format: &str,
     hotwords: Option<&Map<String, Value>>,
+    settings: &Settings,
 ) -> String {
     let mut parameters = json!({
         "format": format,
@@ -24,10 +28,16 @@ pub(super) fn run_task(
         "intermediate_result_enabled": true,
         "heartbeat": true,
         "keep_dialect": true,
-        "disfluency_removal_enabled": false,
+        "disfluency_removal_enabled": settings.disfluency_removal,
     });
     if let Some(hotwords) = hotwords {
         parameters["vocabulary"] = Value::Object(hotwords.clone());
+    }
+    if let Some(id) = settings.vocabulary_id() {
+        parameters["vocabulary_id"] = json!(id);
+    }
+    if let Some(hint) = settings.language.stream_hint() {
+        parameters["language_hints"] = json!([hint]);
     }
     json!({
         "header": {"action": "run-task", "task_id": task_id, "streaming": "duplex"},
@@ -170,8 +180,13 @@ mod tests {
     fn the_run_task_carries_every_parameter() {
         let words = Map::from_iter([("qa-詞一".to_owned(), json!(5))]);
         for format in ["pcm", "opus"] {
-            let json: Value =
-                serde_json::from_str(&run_task("qa-task", format, Some(&words))).unwrap();
+            let json: Value = serde_json::from_str(&run_task(
+                "qa-task",
+                format,
+                Some(&words),
+                &Settings::default(),
+            ))
+            .unwrap();
             assert_eq!(json["header"]["action"], "run-task");
             assert_eq!(json["header"]["task_id"], "qa-task");
             assert_eq!(json["header"]["streaming"], "duplex");
@@ -194,11 +209,36 @@ mod tests {
                 })
             );
         }
-        let json: Value = serde_json::from_str(&run_task("qa-task", "pcm", None)).unwrap();
+        let json: Value =
+            serde_json::from_str(&run_task("qa-task", "pcm", None, &Settings::default())).unwrap();
         let parameters = json["payload"]["parameters"].as_object().unwrap();
         for absent in ["vocabulary", "language_hints", "vocabulary_id"] {
             assert!(!parameters.contains_key(absent), "{absent}");
         }
+    }
+
+    #[test]
+    fn the_run_task_carries_the_settings() {
+        use super::super::settings::Language;
+        let mut settings = Settings {
+            language: Language::Zh,
+            disfluency_removal: true,
+            vocabulary_id: " vocab-qa ".into(),
+            ..Settings::default()
+        };
+        let parameters = |settings: &Settings| -> Value {
+            let json: Value =
+                serde_json::from_str(&run_task("qa-task", "pcm", None, settings)).unwrap();
+            json["payload"]["parameters"].clone()
+        };
+        let carried = parameters(&settings);
+        assert_eq!(carried["language_hints"], json!(["zh"]));
+        assert_eq!(carried["disfluency_removal_enabled"], true);
+        assert_eq!(carried["vocabulary_id"], "vocab-qa");
+        settings.language = Language::Yue;
+        assert!(parameters(&settings).get("language_hints").is_none());
+        settings.language = Language::En;
+        assert_eq!(parameters(&settings)["language_hints"], json!(["en"]));
     }
 
     #[test]

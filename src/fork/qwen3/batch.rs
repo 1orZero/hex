@@ -8,13 +8,19 @@ use std::time::Instant;
 use serde_json::{Map, Value, json};
 
 use super::request::{self, Failure};
+use super::settings::{self, Settings};
 use super::{MAX_KEPT_SECONDS, Model, credentials};
 use crate::fork::dropline::{audio, client};
 
 const PATH: &str = "/api/v1/services/aigc/multimodal-generation/generation";
 
-/// The request body: the recording as a Data URI and the dictionary's words.
-pub(super) fn body(ogg: &[u8], hotwords: Option<&Map<String, Value>>) -> Vec<u8> {
+/// The request body: the recording as a Data URI, the dictionary's words, and the settings'
+/// language hint and vocabulary ID. Filler words are never filtered.
+pub(super) fn body(
+    ogg: &[u8],
+    hotwords: Option<&Map<String, Value>>,
+    settings: &Settings,
+) -> Vec<u8> {
     let mut parameters = json!({
         "format": "opus",
         "sample_rate": "16000",
@@ -22,6 +28,12 @@ pub(super) fn body(ogg: &[u8], hotwords: Option<&Map<String, Value>>) -> Vec<u8>
     });
     if let Some(hotwords) = hotwords {
         parameters["vocabulary"] = Value::Object(hotwords.clone());
+    }
+    if let Some(id) = settings.vocabulary_id() {
+        parameters["vocabulary_id"] = json!(id);
+    }
+    if let Some(hint) = settings.language.stream_hint() {
+        parameters["language_hints"] = json!([hint]);
     }
     json!({
         "model": Model::Batch.id(),
@@ -72,7 +84,16 @@ pub(super) fn transcribe(
     deadline: Instant,
 ) -> Result<String, Failure> {
     let (host, key) = credentials()?;
-    send_clip(&client::Http, &host, &key, samples, vocabulary, deadline)
+    let settings = super::settings();
+    send_clip(
+        &client::Http,
+        &host,
+        &key,
+        samples,
+        vocabulary,
+        &settings,
+        deadline,
+    )
 }
 
 fn send_clip(
@@ -81,6 +102,7 @@ fn send_clip(
     key: &str,
     samples: &[f32],
     vocabulary: &[String],
+    settings: &Settings,
     deadline: Instant,
 ) -> Result<String, Failure> {
     let kept = audio::shorten_pauses(samples);
@@ -88,7 +110,9 @@ fn send_clip(
         return Err(Failure::TooLong);
     }
     let ogg = audio::ogg_opus(&kept).map_err(Failure::Encoding)?;
-    let body = body(&ogg, request::hotwords(vocabulary).as_ref());
+    let words = settings::words(settings, vocabulary);
+    let hotwords = request::weighted_hotwords(&words, &settings.super_words());
+    let body = body(&ogg, hotwords.as_ref(), settings);
     request::send_with_retry(
         transport,
         &format!("https://{host}{PATH}"),
@@ -108,7 +132,15 @@ pub(super) fn send_clip_for_live_test(
     samples: &[f32],
 ) -> Result<String, Failure> {
     let deadline = Instant::now() + std::time::Duration::from_secs(25);
-    send_clip(&client::Http, host, key, samples, &[], deadline)
+    send_clip(
+        &client::Http,
+        host,
+        key,
+        samples,
+        &[],
+        &Settings::default(),
+        deadline,
+    )
 }
 
 #[cfg(test)]
@@ -129,7 +161,8 @@ mod tests {
             ("qa-詞一".to_owned(), json!(5)),
             ("Dropline".into(), json!(5)),
         ]);
-        let json: Value = serde_json::from_slice(&body(&ogg, Some(&words))).unwrap();
+        let json: Value =
+            serde_json::from_slice(&body(&ogg, Some(&words), &Settings::default())).unwrap();
         assert_eq!(json["model"], "qwen-audio-3.1-asr-flash");
         let message = &json["input"]["messages"][0];
         assert_eq!(message["role"], "user");
@@ -147,7 +180,7 @@ mod tests {
                 "vocabulary": {"qa-詞一": 5, "Dropline": 5},
             })
         );
-        let json: Value = serde_json::from_slice(&body(&ogg, None)).unwrap();
+        let json: Value = serde_json::from_slice(&body(&ogg, None, &Settings::default())).unwrap();
         let text = json.to_string();
         for absent in [
             "vocabulary",
@@ -157,6 +190,28 @@ mod tests {
         ] {
             assert!(!text.contains(absent), "{absent}");
         }
+    }
+
+    #[test]
+    fn the_batch_body_carries_the_language_and_the_vocabulary_id_but_never_filler_removal() {
+        use super::super::settings::Language;
+        let settings = Settings {
+            language: Language::Zh,
+            disfluency_removal: true,
+            vocabulary_id: " vocab-qa ".into(),
+            ..Settings::default()
+        };
+        let json: Value = serde_json::from_slice(&body(b"qa", None, &settings)).unwrap();
+        let parameters = &json["parameters"];
+        assert_eq!(parameters["language_hints"], json!(["zh"]));
+        assert_eq!(parameters["vocabulary_id"], "vocab-qa");
+        assert!(!json.to_string().contains("disfluency_removal_enabled"));
+        let cantonese = Settings {
+            language: Language::Yue,
+            ..Settings::default()
+        };
+        let json: Value = serde_json::from_slice(&body(b"qa", None, &cantonese)).unwrap();
+        assert!(json["parameters"].get("language_hints").is_none());
     }
 
     #[test]
@@ -241,7 +296,15 @@ mod tests {
 
     fn dictate(script: &Script) -> Result<String, Failure> {
         let deadline = Instant::now() + Duration::from_secs(25);
-        send_clip(script, HOST, "sk-qa-key", &clip(), &[], deadline)
+        send_clip(
+            script,
+            HOST,
+            "sk-qa-key",
+            &clip(),
+            &[],
+            &Settings::default(),
+            deadline,
+        )
     }
 
     #[test]
@@ -292,6 +355,7 @@ mod tests {
             &key,
             &samples,
             &[],
+            &Settings::default(),
             Instant::now() + Duration::from_secs(25),
         );
         println!(
@@ -305,5 +369,32 @@ mod tests {
             text.contains(&super::super::live_env::expected()),
             "the text lacks the expected words"
         );
+    }
+
+    #[test]
+    #[ignore = "needs DASHSCOPE_API_KEY and QWEN_LIVE_WAV"]
+    fn live_batch_accepts_the_language_hint() {
+        let Some((host, key)) = super::super::live_env::credentials() else {
+            return;
+        };
+        let samples = super::super::live_env::samples();
+        let settings = Settings {
+            language: super::super::settings::Language::Zh,
+            ..Settings::default()
+        };
+        let text = send_clip(
+            &client::Http,
+            &host,
+            &key,
+            &samples,
+            &[],
+            &settings,
+            Instant::now() + Duration::from_secs(25),
+        );
+        println!(
+            "text length: {}",
+            text.as_ref().map_or(0, |t| t.chars().count())
+        );
+        assert!(text.is_ok(), "the server refused language_hints: {text:?}");
     }
 }

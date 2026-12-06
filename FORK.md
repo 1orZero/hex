@@ -108,12 +108,15 @@ anomalyco/hex#1734, so the fork no longer carries it in `crates/capture/build.rs
 - `fork/test_mac_install.sh` and `fork/test_mac_bundle.sh`: isolated installation and Mac bundle checks.
 - `src/fork.rs`, `src/fork/dropline.rs`, `src/fork/dropline/`, and `src/rune_ui/fork_dropline.rs`: the
   Dropline private API provider in the Mac app.
-- `src/fork/qwen3.rs`, `src/fork/qwen3/` (`batch`, `stream`, `run`, `socket`, `live`, `request`, `store`),
-  `src/fork/dashscope_socket.swift`, `src/rune_ui/fork_dropline/qwen3.rs`,
+- `src/fork/qwen3.rs`, `src/fork/qwen3/` (`batch`, `stream`, `run`, `socket`, `live`, `request`, `store`,
+  `settings`), `src/fork/dashscope_socket.swift`, `src/rune_ui/fork_dropline/qwen3.rs`,
+  `src/rune_ui/fork_dropline/qwen3_settings.rs`,
   `docs/design/mac-qwen3-asr-flash.pen`, `docs/design/mac-qwen3-asr-flash/`,
   `docs/plans/mac-qwen3-asr-flash.md`, `docs/design/mac-qwen-audio-3-1.pen`,
-  `docs/design/mac-qwen-audio-3-1/`, and `docs/plans/mac-qwen-audio-3-1.md`: the Qwen models in the Mac
-  app, their designs, and their plans.
+  `docs/design/mac-qwen-audio-3-1/`, `docs/plans/mac-qwen-audio-3-1.md`,
+  `docs/design/mac-qwen-settings.pen`, `docs/design/mac-qwen-settings/`, and
+  `docs/plans/mac-qwen-settings.md`: the Qwen models and their settings in the Mac app, their designs, and
+  their plans.
 - `ios/HEXShared/Fork/`, `ios/HEXMobile/Fork/`, and `ios/HEXMobileTests/ForkDropline*Tests.swift`: the same
   provider in the iPhone app.
 - `ios/HEXMobile/Fork/VocabularyLink.swift` and `ios/HEXMobileTests/Fork/VocabularyLinkTests.swift`: the
@@ -234,17 +237,19 @@ with the key and stores nothing when that fails. Only `dashscope.aliyuncs.com` a
   `fork::qwen3::transcribe(model, …)`, and `cloud()` names `Cloud::Qwen(model)`.
 - Qwen3-ASR-Flash: a finished dictation's clip is sent once: long pauses shortened, 24 kbit/s Ogg Opus, one
   `POST https://<host>/compatible-mode/v1/chat/completions` with `stream: false` and
-  `asr_options.enable_itn: true` (no `language`: always automatic). Vocabulary terms go in a `system`
+  `asr_options.enable_itn: true` (`asr_options.language` only when Qwen's language is 國語, 粵語, or 英文). Vocabulary terms go in a `system`
   message (`", "`-joined, whole words, at most 3,000 characters); a reply that echoes a qualifying run of at
   least two terms is no speech: nothing is inserted and the local model does not run.
 - 非即時: the same clip, one `POST https://<host>/api/v1/services/aigc/multimodal-generation/generation`
   (`input.messages` with the Ogg as a Data URI, `parameters.format: opus`, `sample_rate: "16000"`,
-  `keep_dialect: true`, `vocabulary`), read from `output.text`. No `X-DashScope-SSE` header is sent
+  `keep_dialect: true`, `vocabulary`, and with the settings `language_hints` and `vocabulary_id`), read from
+  `output.text`. No `X-DashScope-SSE` header is sent
   (`client::Request` has no custom headers; live-tested that DashScope answers JSON without it).
 - 串流: while a hotkey recording is made, `fork_dropline_live` in `src/fork/dropline/live.rs` (the
   `#[path]` module `dictation.rs` includes) hands the recording's audio to `fork::qwen3::live::feed`, 16 kHz
   s16le over one WebSocket (`wss://<host>/api-ws/v1/inference`, run-task `streaming: duplex`, `format: pcm`,
-  `intermediate_result_enabled`, `heartbeat`, `keep_dialect`, `disfluency_removal_enabled: false`). The
+  `intermediate_result_enabled`, `heartbeat`, `keep_dialect`, `disfluency_removal_enabled`, and with the
+  settings `language_hints` and `vocabulary_id`). The
   WebSocket is `URLSessionWebSocketTask` in `src/fork/dashscope_socket.swift`, behind `qwen3::socket`. The
   recording always streams. Its words reach `report_live_text` through `take_partial` (the hook in the
   table above), so the HUD shows them only when Labs › Live text is on or the first run's practice field wants the plate
@@ -275,18 +280,35 @@ with the key and stores nothing when that fails. Only `dashscope.aliyuncs.com` a
   one, on the model that failed until that Qwen model next answers or the service is deleted; a local or Dropline
   dictation does not clear it). DashScope's own error messages are never logged, shown, or kept; only the
   task's `error_code`. History names the model, or the local model followed by `（<model> 失敗後改用）`.
-- Storage: `fork/dashscope-qwen3.json` (`{"host": …, "selected": …, "model": …}`; a file without `model`
-  reads as Qwen3-ASR-Flash) in the data folder; the key in the Keychain (service
+- Settings: the service row's 設定 button (收起 while open) opens a panel under the three model rows
+  (`src/rune_ui/fork_dropline/qwen3_settings.rs`, drawn only in the live window): 語言 (自動, 國語, 粵語,
+  英文), 過濾語氣詞並潤色 (only while the model is 串流), 字典 (read-only count of the words DashScope gets),
+  超級熱詞, 預編譯熱詞 ID, and 主機. All three models share one set (`fork::qwen3::Settings`,
+  `src/fork/qwen3/settings.rs`); each change is saved at once and read when a session or request starts.
+  The host is saved by Enter or 儲存 once the saved key reads the models list there (`qwen3::update_host`).
+
+  | Setting | 串流 | 非即時 | Qwen3-ASR-Flash |
+  |---|---|---|---|
+  | 語言 | `parameters.language_hints` `["zh"]` or `["en"]`; none for 自動 and 粵語 | same | `asr_options.language` `zh`, `yue`, or `en`; none for 自動 |
+  | 過濾語氣詞並潤色 | `parameters.disfluency_removal_enabled` | not sent | not sent |
+  | 超級熱詞 (at most 50; `,` `，` `、` or a new line) | in `parameters.vocabulary` first, weight 50 (the dictionary's words weigh 5) | same | first in the `system` message |
+  | 預編譯熱詞 ID | `parameters.vocabulary_id` (trimmed; not sent when blank) | same | not sent |
+
+- Storage: `fork/dashscope-qwen3.json` (`{"host": …, "selected": …, "model": …, "language": …,
+  "disfluency_removal": …, "super_words": …, "vocabulary_id": …}`; a file without `model` reads as
+  Qwen3-ASR-Flash, one without the four settings reads with their defaults, an unknown `language` reads as
+  自動; an older build ignores the new fields and drops them when it saves; deleting the service removes the
+  file and so the settings) in the data folder; the key in the Keychain (service
   `anomaly.hex.fork.dashscope`, account = the data folder). Neither is in `settings.json`, so
   `hex settings` has no key for them. Once saved, the key is never shown again, and the form's copy of it is
   dropped as soon as the save succeeds (`fork_dropline::poll`).
-- Differences from the iPhone's (`ForkDashScope*.swift`): no 過濾語氣詞並潤色 setting (always `false`), no
-  language menu (always automatic, no `language_hints`), no super hotwords or `vocabulary_id` (every word
-  weighs 5), live text shows by Labs › Live text and not 「Show what I say」, the handoff compares the
-  samples of the same process, and no `X-DashScope-SSE` header. Sentences join like the other engines'
+- Differences from the iPhone's (`ForkDashScope*.swift`): the settings match; the language is a segmented
+  control and the key cannot be changed in place (delete the service and add it again), live text shows by
+  Labs › Live text and not 「Show what I say」, the handoff compares the samples of the same process, and no `X-DashScope-SSE` header. Sentences join like the other engines'
   pieces (`cjk_spacing::join_pieces`), so a Chinese sentence followed by a Latin one gets a space.
-- The designs are `docs/design/mac-qwen3-asr-flash.pen` and `docs/design/mac-qwen-audio-3-1.pen`; the plans
-  are `docs/plans/mac-qwen3-asr-flash.md` and `docs/plans/mac-qwen-audio-3-1.md`.
+- The designs are `docs/design/mac-qwen3-asr-flash.pen`, `docs/design/mac-qwen-audio-3-1.pen`, and
+  `docs/design/mac-qwen-settings.pen`; the plans are `docs/plans/mac-qwen3-asr-flash.md`,
+  `docs/plans/mac-qwen-audio-3-1.md`, and `docs/plans/mac-qwen-settings.md`.
 
 ## Traditional Chinese in Annotate and meetings
 
