@@ -12,6 +12,7 @@ pub(crate) mod live;
 mod live_env;
 mod request;
 mod run;
+mod settings;
 mod socket;
 mod store;
 mod stream;
@@ -19,11 +20,14 @@ mod stream;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+pub use settings::{Language, Settings, word_count};
+
 use crate::fork::dropline::{self, Fallback, client, keychain};
 
 /// The service's name in the picker's provider row and its form.
 pub const PROVIDER_NAME: &str = "Qwen（阿里雲百煉）";
 pub const DEFAULT_HOST: &str = "dashscope.aliyuncs.com";
+const HOST_ERROR: &str = "這不是北京區域的 DashScope 主機";
 const KEYCHAIN_SERVICE: &str = "anomaly.hex.fork.dashscope";
 /// The batch models take 5 minutes of audio; a clip stops short of that at 298 s.
 const MAX_KEPT_SECONDS: usize = 298;
@@ -71,12 +75,14 @@ impl Model {
     }
 }
 
-/// The saved service: its host, the model dictation uses, and whether it does.
+/// The saved service: its host, the model dictation uses, whether it does, and the settings
+/// its models share.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Provider {
     pub host: String,
     pub selected: bool,
     pub model: Model,
+    pub settings: Settings,
 }
 
 struct State {
@@ -105,6 +111,57 @@ fn state() -> MutexGuard<'static, State> {
 
 pub fn provider() -> Option<Provider> {
     state().provider.clone()
+}
+
+/// `text` as a bare host, as the service saves it.
+pub fn normalized_host(text: &str) -> String {
+    request::normalized_host(text)
+}
+
+/// The saved settings, or the defaults without a service.
+pub fn settings() -> Settings {
+    state()
+        .provider
+        .as_ref()
+        .map(|provider| provider.settings.clone())
+        .unwrap_or_default()
+}
+
+/// Saves `settings` with the service.
+pub fn set_settings(settings: Settings) -> Result<(), String> {
+    let Some(provider) = provider() else {
+        return Err("沒有設定 Qwen".into());
+    };
+    save_provider(Provider {
+        settings,
+        ..provider
+    })
+}
+
+/// Moves the service to `host` once the saved key works there. Blocks on the network (it reads
+/// DashScope's models list): call it off the UI thread.
+pub fn update_host(host: &str) -> Result<(), String> {
+    let host = request::normalized_host(host);
+    if !request::is_beijing(&host) {
+        return Err(HOST_ERROR.into());
+    }
+    let Some(provider) = provider() else {
+        return Err("沒有設定 Qwen".into());
+    };
+    if provider.host == host {
+        return Ok(());
+    }
+    let (_, key) = credentials().map_err(|failure| failure.to_string())?;
+    request::check_key(&client::Http, &host, &key)?;
+    let mut state = state();
+    let Some(current) = state.provider.clone() else {
+        return Err("沒有設定 Qwen".into());
+    };
+    let moved = Provider { host, ..current };
+    store::save(&moved).map_err(|error| format!("無法儲存設定：{error}"))?;
+    state.provider = Some(moved);
+    state.fallback = None;
+    Ok(())
 }
 
 /// Whether dictation goes to a Qwen model. Tests never read the saved
@@ -244,7 +301,7 @@ pub fn deselect() {
 pub fn save(host: &str, key: &str) -> Result<(), String> {
     let host = request::normalized_host(host);
     if !request::is_beijing(&host) {
-        return Err("這不是北京區域的 DashScope 主機".into());
+        return Err(HOST_ERROR.into());
     }
     let key = key.trim();
     if key.is_empty() || key.chars().any(char::is_whitespace) {
@@ -255,14 +312,17 @@ pub fn save(host: &str, key: &str) -> Result<(), String> {
     let previous = keychain::read(KEYCHAIN_SERVICE, &account)
         .map_err(|error| format!("讀不到鑰匙圈的金鑰：{error}"))?;
     keychain::write(KEYCHAIN_SERVICE, &account, key)?;
-    let (selected, model) = state()
+    let (selected, model, settings) = state()
         .provider
         .as_ref()
-        .map_or((false, Model::Qwen3), |p| (p.selected, p.model));
+        .map_or((false, Model::Qwen3, Settings::default()), |p| {
+            (p.selected, p.model, p.settings.clone())
+        });
     let provider = Provider {
         host,
         selected,
         model,
+        settings,
     };
     if let Err(error) = store::save(&provider) {
         let restored = match &previous {
@@ -316,8 +376,10 @@ fn transcribe_qwen3(samples: &[f32], vocabulary: &[String]) -> Result<String, re
         return Err(request::Failure::TooLong);
     }
     let ogg = dropline::audio::ogg_opus(&kept).map_err(request::Failure::Encoding)?;
-    let terms = request::terms(vocabulary);
-    let body = request::body(&ogg, terms.as_deref())?;
+    let settings = settings();
+    let words = settings::words(&settings, vocabulary);
+    let terms = request::terms(&words);
+    let body = request::body(&ogg, terms.as_deref(), settings.language.id())?;
     request::recognize(
         &client::Http,
         &host,
@@ -370,6 +432,14 @@ mod tests {
                 Err("API 金鑰不能是空的或含空白".into())
             );
         }
+    }
+
+    #[test]
+    fn a_new_host_must_be_in_beijing() {
+        assert_eq!(
+            update_host("qa.example.com"),
+            Err("這不是北京區域的 DashScope 主機".into())
+        );
     }
 
     #[test]

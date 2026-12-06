@@ -22,10 +22,12 @@ pub(super) struct Form {
     /// The save running off the UI thread, then its outcome.
     saving: Option<Outcome>,
     /// A select or delete that failed.
-    error: Option<String>,
+    pub(super) error: Option<String>,
     confirm_delete: bool,
     /// The finished save's failure has been shown once.
     reported: bool,
+    /// The settings panel under the service's models; None while collapsed.
+    pub(super) settings: Option<super::qwen3_settings::Panel>,
 }
 
 impl Form {
@@ -48,6 +50,14 @@ impl Form {
     /// should be drawn again. A saved service ends the form and drops the
     /// typed key; a failure stays on the form, once.
     pub(super) fn finish_save(&mut self) -> bool {
+        let hosted = self
+            .settings
+            .as_mut()
+            .is_some_and(super::qwen3_settings::Panel::finish_host);
+        self.finish_add() | hosted
+    }
+
+    fn finish_add(&mut self) -> bool {
         let Some(outcome) = &self.saving else {
             return false;
         };
@@ -230,11 +240,38 @@ fn provider_row(ui: &Ui, p: Paint, provider: &Provider) -> El {
                 .child(name(p, PROVIDER_NAME))
                 .child(line(p, "facts", provider.host.clone(), p.faint())),
         )
-        .child(row().key("actions").gap(8.0).center_y().child(delete));
-    Model::ALL.into_iter().fold(
+        .child(
+            row()
+                .key("actions")
+                .gap(8.0)
+                .center_y()
+                .child(settings_button(p, form.settings.is_some()))
+                .child(delete),
+        );
+    let mut view = Model::ALL.into_iter().fold(
         col().key("fork-qwen3-provider").child(service),
         |view, model| view.child(model_row(ui, p, provider, model)),
-    )
+    );
+    if form.settings.is_some() {
+        view = view.child(super::qwen3_settings::view(ui, p, provider));
+    }
+    view
+}
+
+fn settings_button(p: Paint, open: bool) -> El {
+    Button::new(if open { "收起" } else { "設定" })
+        .variant(ButtonVariant::Neutral)
+        .on_press_tx(|ui: &mut Ui, _| {
+            let form = &mut ui.fork_dropline.qwen3;
+            form.confirm_delete = false;
+            form.settings = match form.settings {
+                Some(_) => None,
+                None => service::provider()
+                    .map(|provider| super::qwen3_settings::Panel::open(&provider)),
+            };
+        })
+        .build_small_push(p.k)
+        .key("fork-qwen-settings")
 }
 
 /// One of the service's models: its name, why it last failed while in use, and

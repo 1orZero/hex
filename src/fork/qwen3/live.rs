@@ -80,7 +80,10 @@ fn open(format: &'static str, vocabulary: Option<Vec<String>>) -> Open {
         #[cfg(not(test))]
         let (host, key) = credentials()?;
         let vocabulary = vocabulary.unwrap_or_else(crate::dictation::vocabulary::terms);
-        let frame = stream::run_task(task_id, format, request::hotwords(&vocabulary).as_ref());
+        let settings = super::settings();
+        let words = super::settings::words(&settings, &vocabulary);
+        let hotwords = request::weighted_hotwords(&words, &settings.super_words());
+        let frame = stream::run_task(task_id, format, hotwords.as_ref(), &settings);
         Ok((Arc::new(socket::connect(&host, &key)), frame))
     })
 }
@@ -271,7 +274,12 @@ pub(crate) mod scripted {
         });
         let format = format.to_owned();
         let socket: Arc<dyn Socket> = fake;
-        Box::new(move |task_id| Ok((socket, stream::run_task(task_id, &format, None))))
+        Box::new(move |task_id| {
+            Ok((
+                socket,
+                stream::run_task(task_id, &format, None, &Default::default()),
+            ))
+        })
     }
 
     pub(crate) fn answer_with(frames: &[&str]) {
@@ -327,7 +335,12 @@ mod tests {
         OPENED.with(|opened| opened.borrow_mut().push((format.to_owned(), fake.clone())));
         let format = format.to_owned();
         let socket: Arc<dyn super::super::run::Socket> = fake;
-        Box::new(move |task_id| Ok((socket, stream::run_task(task_id, &format, None))))
+        Box::new(move |task_id| {
+            Ok((
+                socket,
+                stream::run_task(task_id, &format, None, &Default::default()),
+            ))
+        })
     }
 
     /// Starts a test: no leftover session, fakes in place.
@@ -706,5 +719,40 @@ mod tests {
         let batch = super::super::batch::send_clip_for_live_test(&host, "sk-qa-invalid", &samples);
         println!("batch with a fake key: {batch:?}");
         assert!(matches!(batch, Err(Failure::KeyRefused(_))));
+    }
+
+    #[test]
+    #[ignore = "needs DASHSCOPE_API_KEY and QWEN_LIVE_WAV"]
+    fn live_stream_accepts_the_settings() {
+        use super::super::settings::{Language, Settings};
+        let Some((host, key)) = super::super::live_env::credentials() else {
+            return;
+        };
+        let samples = super::super::live_env::samples();
+        let settings = Settings {
+            language: Language::Zh,
+            disfluency_removal: true,
+            super_words: "qa-珺珺".into(),
+            ..Settings::default()
+        };
+        let words = super::super::settings::words(&settings, &[]);
+        let hotwords = request::weighted_hotwords(&words, &settings.super_words());
+        let open: Open = Box::new(move |task_id| {
+            let frame = stream::run_task(task_id, "opus", hotwords.as_ref(), &settings);
+            Ok((Arc::new(socket::connect(&host, &key)), frame))
+        });
+        let kept = audio::shorten_pauses(&samples);
+        let ogg = audio::ogg_opus(&kept).unwrap();
+        let run = Run::start(open);
+        for frame in ogg.chunks(RESEND_BYTES) {
+            run.send(frame.to_vec());
+        }
+        run.finish();
+        let result = run.result(Instant::now() + Duration::from_secs(25));
+        println!(
+            "text length: {}",
+            result.as_ref().map_or(0, |text| text.chars().count())
+        );
+        assert!(result.is_ok(), "DashScope refused the settings: {result:?}");
     }
 }

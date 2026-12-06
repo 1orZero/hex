@@ -380,7 +380,12 @@ mod tests {
 
     fn opening(fake: &Arc<Fake>) -> Open {
         let socket: Arc<dyn Socket> = fake.clone();
-        Box::new(move |task_id| Ok((socket, stream::run_task(task_id, "pcm", None))))
+        Box::new(move |task_id| {
+            Ok((
+                socket,
+                stream::run_task(task_id, "pcm", None, &Default::default()),
+            ))
+        })
     }
 
     fn started() -> String {
