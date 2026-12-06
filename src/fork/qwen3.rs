@@ -83,7 +83,8 @@ struct State {
     loaded: bool,
     provider: Option<Provider>,
     key: Option<String>,
-    fallback: Option<Fallback>,
+    /// Why the newest dictation fell back, and the model that failed.
+    fallback: Option<(Model, Fallback)>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -148,12 +149,22 @@ pub(crate) fn select_for_test(selected: bool) {
     SELECTED_FOR_TEST.with(|cell| cell.set(selected));
 }
 
+/// Why the newest dictation fell back, when the model now in use failed.
 pub fn last_fallback() -> Option<Fallback> {
-    state().fallback.clone()
+    last_fallback_for(model())
 }
 
-pub(crate) fn set_fallback(fallback: Option<Fallback>) {
-    state().fallback = fallback;
+/// Why the newest dictation fell back, when `model` was the one that failed.
+pub fn last_fallback_for(model: Model) -> Option<Fallback> {
+    state()
+        .fallback
+        .clone()
+        .filter(|(failed, _)| *failed == model)
+        .map(|(_, fallback)| fallback)
+}
+
+pub(crate) fn set_fallback(model: Model, fallback: Option<Fallback>) {
+    state().fallback = fallback.map(|fallback| (model, fallback));
 }
 
 /// Uses the saved model for dictation, or stops using Qwen. Using it stops
@@ -359,6 +370,23 @@ mod tests {
                 Err("API 金鑰不能是空的或含空白".into())
             );
         }
+    }
+
+    #[test]
+    fn a_fallback_belongs_to_the_model_that_failed() {
+        let fallback = Fallback {
+            reason: "qa-reason".into(),
+            at: std::time::SystemTime::now(),
+        };
+        set_fallback(Model::Batch, Some(fallback));
+        assert!(last_fallback_for(Model::Batch).is_some());
+        assert!(last_fallback_for(Model::Stream).is_none());
+        assert!(last_fallback().is_none(), "the model in use is Qwen3 here");
+        use_model_for_test(Model::Batch);
+        assert!(last_fallback().is_some());
+        use_model_for_test(Model::Qwen3);
+        set_fallback(Model::Batch, None);
+        assert!(last_fallback_for(Model::Batch).is_none());
     }
 
     #[test]

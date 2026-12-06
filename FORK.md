@@ -36,6 +36,7 @@ them, not features.
 | `src/rune_ui/picker/compare.rs`, `src/rune_ui/picker/list.rs` | `#[cfg(target_os = "macos")] State::InUse if crate::rune_ui::fork_dropline::local_is_fallback(ui) => { … fallback_badge(p) }` before `State::InUse => facts::in_use(p),` (4 lines each) | While Dropline is in use, the local model's card and row read 失敗時改用 instead of In use. |
 | `src/rune_ui/general.rs` | `fork_dropline::model_name(ui, model.name.as_ref())` in the Speech model button; `let description = description.or_else(\|\| super::fork_dropline::status(ui, p));` right before the `rows.push(icon_described_row(… "transcription" …))` that shows the row | General names Dropline while it is in use and shows the last fallback. |
 | `src/rune_ui/general.rs` | `basics`: `#[cfg(target_os = "macos")] rows.extend(super::fork_dropline::general_rows(ui, p));` right after the `rows.push(icon_described_row(… "transcription" …))` (2 lines) | General's switch for each configured cloud service (使用 Dropline 辨識, 使用 Qwen 辨識), under the Speech model row. |
+| `src/dictation.rs` | `take_partial`: `#[cfg(target_os = "macos")] if let Some(partial) = self.fork_dropline_partial() { return Some(partial); }` at the top (4 lines) | While Qwen-Audio 3.1 串流 is selected, `report_live_text` shows and returns its words (the HUD, Stop phrase), as it does a local stream's. |
 | `src/rune_ui.rs` | `poll`: `changed |= fork_dropline::poll(ui);` right after `changed |= vocabulary::poll(ui);` (1 line; it does nothing off macOS) | Adopts a finished background save of Dropline or Qwen: the form is drawn again with the result, and a saved service drops the typed key. |
 | `src/capture_host.rs` | `scrawl_engine`: `let transcriber = crate::fork::annotate::traditional(transcriber);` first (macOS, 2 lines) | Annotate's capture engine transcribes through the conversion, whichever of Hex's model or Apple Speech `ChosenTranscriber` picks. |
 | `src/capture_host/replay.rs` | after `let transcriber = ChosenTranscriber;` in the replay's finish: `let transcriber = crate::fork::annotate::Traditional(std::sync::Arc::new(transcriber));` (macOS, 2 lines) | The 15 s replay transcribes with its own `ChosenTranscriber`, outside the engine. |
@@ -244,16 +245,19 @@ with the key and stores nothing when that fails. Only `dashscope.aliyuncs.com` a
   s16le over one WebSocket (`wss://<host>/api-ws/v1/inference`, run-task `streaming: duplex`, `format: pcm`,
   `intermediate_result_enabled`, `heartbeat`, `keep_dialect`, `disfluency_removal_enabled: false`). The
   WebSocket is `URLSessionWebSocketTask` in `src/fork/dashscope_socket.swift`, behind `qwen3::socket`. The
-  recording always streams; its text is written to `Recording.live_text` (so Labs › Live text's HUD shows
-  it) only when Labs › Live text is on. When the capture ends with the clip the session heard (same first
+  recording always streams. Its words reach `report_live_text` through `take_partial` (the hook in the
+  table above), so the HUD shows them only when Labs › Live text is on (decided once, when the session
+  opens) and Labs › Stop phrase reads them like a local stream's. Audio that the socket has not taken
+  stays under about 2 MiB; a run that falls further behind fails (nothing blocks capture) and the recording
+  is sent whole. When the capture ends with the clip the session heard (same first
   16,000 samples, at most 0.5 s past the clip), `fork::dropline::job` calls `live::finish`: the tail is
   sent, finish-task goes out, and the run is parked; `wait` takes its result (10 s at most, within the
   budget) — the "handoff" path. Any other clip, or a failure a resend can mend, is sent whole on a new
   connection as Ogg Opus in 3,200-byte frames (178 s at most) — the "resend" path. A cancelled recording's
   session ends on its own (15 s idle, or the next recording). Key refusals, 429, task failures, and
   too-long clips are not resent, also when they happen while recording: the failed session is parked and
-  its failure is the answer. Recordings the CLI starts (`hex dictation start`) call `begin_stream` too, so
-  they hand off like a hotkey recording.
+  its failure is the answer. A recording the CLI starts (`hex dictation start`) never streams
+  (`begin_stream` runs for hotkey captures only), so it is sent whole.
 - Both new models send the vocabulary as `parameters.vocabulary` (each word at weight 5, at most 2,000
   words of at most 64 characters); results are converted to Traditional Chinese like Dropline's.
 - Limits: batch and Qwen3 clips stop at 298 s after pause shortening (and Qwen3 at 10 MiB of Data URI);
@@ -261,7 +265,7 @@ with the key and stores nothing when that fails. Only `dashscope.aliyuncs.com` a
   network errors are sent once more when 5 s of the budget is left; timeouts, 429, refused keys, and too
   long recordings are not. A Qwen3 reply that hits the output limit is a bad response.
 - Any failure runs the local model on the same clip and records why (General and the picker show the last
-  one, on the model in use). DashScope's own error messages are never logged, shown, or kept; only the
+  one, on the model that failed until a later dictation answers or the service is deleted). DashScope's own error messages are never logged, shown, or kept; only the
   task's `error_code`. History names the model, or the local model followed by `（<model> 失敗後改用）`.
 - Storage: `fork/dashscope-qwen3.json` (`{"host": …, "selected": …, "model": …}`; a file without `model`
   reads as Qwen3-ASR-Flash) in the data folder; the key in the Keychain (service
@@ -271,7 +275,8 @@ with the key and stores nothing when that fails. Only `dashscope.aliyuncs.com` a
 - Differences from the iPhone's (`ForkDashScope*.swift`): no 過濾語氣詞並潤色 setting (always `false`), no
   language menu (always automatic, no `language_hints`), no super hotwords or `vocabulary_id` (every word
   weighs 5), live text shows by Labs › Live text and not 「Show what I say」, the handoff compares the
-  samples of the same process, and no `X-DashScope-SSE` header.
+  samples of the same process, and no `X-DashScope-SSE` header. Sentences join like the other engines'
+  pieces (`cjk_spacing::join_pieces`), so a Chinese sentence followed by a Latin one gets a space.
 - The designs are `docs/design/mac-qwen3-asr-flash.pen` and `docs/design/mac-qwen-audio-3-1.pen`; the plans
   are `docs/plans/mac-qwen3-asr-flash.md` and `docs/plans/mac-qwen-audio-3-1.md`.
 

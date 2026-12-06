@@ -32,7 +32,6 @@ struct Session {
     run: Run,
     fed: usize,
     head: Vec<f32>,
-    shows: bool,
     last_fed: Instant,
 }
 
@@ -87,38 +86,40 @@ fn open(format: &'static str, vocabulary: Option<Vec<String>>) -> Open {
 }
 
 /// One capture chunk: `recorded` is the recording's 16 kHz audio so far, in
-/// final-clip coordinates. Returns the newest text when it changed and
-/// `shows` held when the session opened. Never blocks on the network.
-pub(crate) fn feed(id: u64, recorded: &[f32], shows: bool) -> Option<Partial> {
+/// final-clip coordinates. True when the chunk opened the recording's session.
+/// Never blocks on the network.
+pub(crate) fn feed(id: u64, recorded: &[f32]) -> bool {
     let mut live = live();
-    if live.as_ref().is_none_or(|session| session.id != id) {
+    let opened = live.as_ref().is_none_or(|session| session.id != id);
+    if opened {
         *live = Some(Session {
             id,
             run: Run::start(open("pcm", None)),
             fed: 0,
             head: Vec::new(),
-            shows,
             last_fed: Instant::now(),
         });
     }
-    let session = live.as_mut()?;
-    if session.run.failed() {
-        return None;
-    }
-    if recorded.len() >= session.fed + CHUNK_SAMPLES {
+    if let Some(session) = live.as_mut()
+        && !session.run.failed()
+        && recorded.len() >= session.fed + CHUNK_SAMPLES
+    {
         let fresh = &recorded[session.fed..];
         session.run.send(stream::pcm16(fresh));
-        let known = session.head.len();
-        let take = HEAD_SAMPLES.saturating_sub(known).min(fresh.len());
+        let take = HEAD_SAMPLES
+            .saturating_sub(session.head.len())
+            .min(fresh.len());
         session.head.extend_from_slice(&fresh[..take]);
         session.fed = recorded.len();
         session.last_fed = Instant::now();
     }
-    if session.shows {
-        session.run.partial()
-    } else {
-        None
-    }
+    opened
+}
+
+/// The words the recording's session has heard, when they changed since the
+/// last read.
+pub(crate) fn partial() -> Option<Partial> {
+    live().as_ref()?.run.partial()
 }
 
 /// The capture ended with `clip`: the session that heard it finishes and waits
@@ -209,7 +210,9 @@ fn resend(samples: &[f32], vocabulary: &[String], deadline: Instant) -> Result<S
     }
     run.finish();
     let result = run.result(deadline);
-    answered("resend", Some(kept.len() / 16));
+    if result.is_ok() {
+        answered("resend", Some(kept.len() / 16));
+    }
     result
 }
 
@@ -355,14 +358,14 @@ mod tests {
     fn feeding_sends_whole_chunks_of_new_audio() {
         let _serial = begin();
         let audio = audio_of(4_000);
-        feed(1, &audio[..1_000], false);
+        feed(1, &audio[..1_000]);
         let fake = opened(0);
         fake.push(&started());
         std::thread::sleep(Duration::from_millis(50));
         assert_eq!(bytes_sent(&fake), 0);
-        feed(1, &audio[..2_000], false);
+        feed(1, &audio[..2_000]);
         assert!(fake.wait_until(|fake| bytes_sent(fake) == 4_000));
-        feed(1, &audio, false);
+        feed(1, &audio);
         assert!(fake.wait_until(|fake| bytes_sent(fake) == 8_000));
         assert_eq!(opened_count(), 1);
         clear();
@@ -372,8 +375,8 @@ mod tests {
     fn a_new_recording_drops_the_old_session() {
         let _serial = begin();
         let audio = audio_of(4_000);
-        feed(1, &audio, false);
-        feed(2, &audio[..2_000], false);
+        feed(1, &audio);
+        feed(2, &audio[..2_000]);
         assert_eq!(opened_count(), 2);
         let (old, new) = (opened(0), opened(1));
         new.push(&started());
@@ -389,35 +392,34 @@ mod tests {
     }
 
     #[test]
-    fn text_shows_only_when_asked_at_open() {
+    fn the_words_heard_come_out_once_per_change() {
         let _serial = begin();
         let audio = audio_of(4_000);
-        assert_eq!(feed(1, &audio[..2_000], false), None);
+        assert!(
+            feed(1, &audio[..2_000]),
+            "the first chunk opens the session"
+        );
+        assert!(!feed(1, &audio), "the next one does not");
         let fake = opened(0);
         fake.push(&started());
         fake.push(&sentence("qa-你好", false));
-        std::thread::sleep(Duration::from_millis(100));
-        assert_eq!(feed(1, &audio, true), None);
-        clear();
-        feed(2, &audio[..2_000], true);
-        let fake = opened(1);
-        fake.push(&started());
-        fake.push(&sentence("qa-你好", false));
         let until = Instant::now() + Duration::from_secs(2);
-        let mut partial = None;
-        while partial.is_none() && Instant::now() < until {
-            partial = feed(2, &audio, true);
+        let mut heard = None;
+        while heard.is_none() && Instant::now() < until {
+            heard = partial();
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert_eq!(partial.unwrap().tentative, "qa-你好");
+        assert_eq!(heard.unwrap().tentative, "qa-你好");
+        assert_eq!(partial(), None);
         clear();
+        assert_eq!(partial(), None, "no session, no words");
     }
 
     #[test]
     fn the_matching_clip_is_handed_off_with_its_tail() {
         let _serial = begin();
         let clip = audio_of(4_000);
-        feed(1, &clip[..3_200], false);
+        feed(1, &clip[..3_200]);
         let fake = opened(0);
         fake.push(&started());
         assert!(fake.wait_until(|fake| bytes_sent(fake) == 6_400));
@@ -443,7 +445,7 @@ mod tests {
     fn another_clip_is_resent() {
         let _serial = begin();
         let heard = audio_of(4_000);
-        feed(1, &heard, false);
+        feed(1, &heard);
         let clip: Vec<f32> = heard.iter().map(|sample| sample + 0.1).collect();
         let submitted = Instant::now();
         finish(&clip, submitted);
@@ -463,7 +465,7 @@ mod tests {
     fn a_handoff_that_fails_retryably_is_resent() {
         let _serial = begin();
         let clip = audio_of(4_000);
-        feed(1, &clip, false);
+        feed(1, &clip);
         let submitted = Instant::now();
         finish(&clip, submitted);
         opened(0).push_failure(Failure::Network("qa".into()));
@@ -481,7 +483,7 @@ mod tests {
     fn a_refused_handoff_is_not_resent() {
         let _serial = begin();
         let clip = audio_of(4_000);
-        feed(1, &clip, false);
+        feed(1, &clip);
         let submitted = Instant::now();
         finish(&clip, submitted);
         opened(0).push_failure(Failure::KeyRefused(401));
@@ -505,7 +507,7 @@ mod tests {
         ] {
             let _serial = begin();
             let clip = audio_of(4_000);
-            feed(1, &clip[..2_000], false);
+            feed(1, &clip[..2_000]);
             let fake = opened(0);
             fake.push(&started());
             assert!(fake.wait_until(|fake| bytes_sent(fake) == 4_000));
@@ -573,7 +575,8 @@ mod tests {
         let started = Instant::now();
         let mut partials = 0;
         for end in (CHUNK_SAMPLES..=samples.len()).step_by(CHUNK_SAMPLES) {
-            if feed(1, &samples[..end], true).is_some() {
+            feed(1, &samples[..end]);
+            if partial().is_some() {
                 partials += 1;
             }
             std::thread::sleep(Duration::from_millis(100));

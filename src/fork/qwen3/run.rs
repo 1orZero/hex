@@ -4,6 +4,7 @@
 //! frames. The socket is opened on the run's own thread.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -29,8 +30,15 @@ enum Command {
     Cancel,
 }
 
+/// The most audio a run holds that its socket has not taken yet: about a
+/// minute of 16 kHz PCM. A run that falls further behind fails (and the
+/// recording is resent whole) instead of growing without bound.
+const MAX_PENDING_BYTES: usize = 2 * 1024 * 1024;
+
 #[derive(Default)]
 struct Shared {
+    /// Bytes of audio sent to the run and not yet handed to the socket.
+    pending: AtomicUsize,
     result: Mutex<Option<Result<String, Failure>>>,
     settled: Condvar,
     partial: Mutex<(Partial, bool)>,
@@ -89,8 +97,18 @@ impl Run {
         run
     }
 
-    /// Queues `bytes` for the socket; never blocks.
+    /// Queues `bytes` for the socket; never blocks. The run fails when more
+    /// than [`MAX_PENDING_BYTES`] wait for the socket.
     pub(super) fn send(&self, bytes: Vec<u8>) {
+        if self.shared.done() {
+            return;
+        }
+        let pending = self.shared.pending.fetch_add(bytes.len(), Ordering::AcqRel) + bytes.len();
+        if pending > MAX_PENDING_BYTES {
+            self.shared.settle(Err(Failure::Network("傳送落後".into())));
+            let _ = self.commands.send(Command::Cancel);
+            return;
+        }
         let _ = self.commands.send(Command::Audio(bytes));
     }
 
@@ -173,7 +191,10 @@ fn send_loop(
         .name("hex-qwen-stream-read".into())
         .spawn({
             let (shared, socket) = (shared.clone(), socket.clone());
-            move || read_loop(&shared, socket.as_ref(), &commands)
+            move || {
+                read_loop(&shared, socket.as_ref(), &commands);
+                let _ = commands.send(Command::Cancel);
+            }
         });
     if reader.is_err() {
         return shared.settle(Err(Failure::Network("無法開始串流".into())));
@@ -201,7 +222,11 @@ fn send_loop(
         }
         while started && let Some(command) = queued.pop_front() {
             let sent = match command {
-                Command::Audio(bytes) => socket.send_binary(&bytes),
+                Command::Audio(bytes) => {
+                    let sent = socket.send_binary(&bytes);
+                    shared.pending.fetch_sub(bytes.len(), Ordering::AcqRel);
+                    sent
+                }
                 Command::Finish => {
                     if let Err(failure) = socket.send_text(&stream::finish_task(&task_id)) {
                         shared.settle(Err(failure));
@@ -406,7 +431,7 @@ mod tests {
         let last: Value = serde_json::from_str(&fake.texts.lock().unwrap()[1]).unwrap();
         assert_eq!(last["header"]["action"], "finish-task");
         fake.push(&finished());
-        assert_eq!(run.result(soon()), Ok("你好world".into()));
+        assert_eq!(run.result(soon()), Ok("你好 world".into()));
         assert!(!run.failed());
     }
 
@@ -445,6 +470,39 @@ mod tests {
         );
         fake.push(&started());
         assert_eq!(run.result(soon()), Err(Failure::Timeout));
+    }
+
+    #[test]
+    fn audio_that_the_socket_cannot_take_fails_the_run_without_blocking() {
+        let fake = Fake::new();
+        let run = Run::start(opening(&fake));
+        let chunk = vec![0_u8; 100_000];
+        let started = Instant::now();
+        for _ in 0..30 {
+            run.send(chunk.clone());
+        }
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert_eq!(run.result(soon()), Err(Failure::Network("傳送落後".into())));
+        assert!(run.failed());
+    }
+
+    #[test]
+    fn a_failed_run_releases_its_socket_at_once() {
+        let fake = Fake::new();
+        let run = Run::start(opening(&fake));
+        fake.push(&started());
+        fake.push_failure(Failure::KeyRefused(401));
+        assert_eq!(run.result(soon()), Err(Failure::KeyRefused(401)));
+        let until = Instant::now() + Duration::from_secs(2);
+        while Arc::strong_count(&fake) > 1 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            Arc::strong_count(&fake),
+            1,
+            "both threads let go of the socket"
+        );
+        drop(run);
     }
 
     #[test]

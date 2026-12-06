@@ -252,7 +252,7 @@ fn model_row(ui: &Ui, p: Paint, provider: &Provider, model: Model) -> El {
         .shrink()
         .gap(2.0)
         .child(name(p, model.title()));
-    if in_use && let Some(fallback) = service::last_fallback() {
+    if let Some(fallback) = service::last_fallback_for(model) {
         copy = copy.child(line(
             p,
             "fallback",

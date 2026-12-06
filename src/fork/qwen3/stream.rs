@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 
 /// 100 ms of 16 kHz audio, the least a capture chunk sends.
 pub(super) const CHUNK_SAMPLES: usize = 1_600;
-/// One resent Ogg frame's bytes.
+/// The bytes of the Ogg stream one resend frame carries.
 pub(super) const RESEND_BYTES: usize = 3_200;
 
 /// The run-task frame: `format` is `pcm` while recording, `opus` for a resent
@@ -126,8 +126,7 @@ impl Sentences {
     }
 
     pub(super) fn settled(&self) -> String {
-        let parts: Vec<&str> = self.ended.values().map(String::as_str).collect();
-        join(&parts)
+        crate::transcription::cjk_spacing::join_pieces(self.ended.values().map(String::as_str))
     }
 
     pub(super) fn tentative(&self) -> String {
@@ -136,22 +135,6 @@ impl Sentences {
             .map(|(_, text)| text.clone())
             .unwrap_or_default()
     }
-}
-
-/// `parts` as one text: a space between two parts only where Latin words or
-/// numbers would run together.
-pub(super) fn join(parts: &[&str]) -> String {
-    let mut text = String::new();
-    for part in parts.iter().filter(|part| !part.is_empty()) {
-        if let (Some(last), Some(first)) = (text.chars().last(), part.chars().next())
-            && (last.is_ascii_alphanumeric() || last.is_ascii_punctuation())
-            && first.is_ascii_alphanumeric()
-        {
-            text.push(' ');
-        }
-        text.push_str(part);
-    }
-    text
 }
 
 /// 16-bit little-endian PCM of `samples`.
@@ -285,18 +268,26 @@ mod tests {
         assert_eq!(sentences.settled(), "qa-一");
         assert_eq!(sentences.tentative(), "");
         assert!(sentences.apply(0, "qa-零", true, false));
-        assert_eq!(sentences.settled(), "qa-零qa-一");
+        assert_eq!(sentences.settled(), "qa-零 qa-一");
         assert!(!sentences.apply(2, "qa-心跳", false, true));
         assert_eq!(sentences.tentative(), "");
-        assert_eq!(sentences.settled(), "qa-零qa-一");
+        assert_eq!(sentences.settled(), "qa-零 qa-一");
     }
 
     #[test]
-    fn join_spaces_latin_words_only() {
-        assert_eq!(join(&["Hello", "world"]), "Hello world");
-        assert_eq!(join(&["你好", "world"]), "你好world");
-        assert_eq!(join(&["v3.6", "1"]), "v3.6 1");
-        assert_eq!(join(&["", "qa", "", "go"]), "qa go");
+    fn sentences_join_like_the_other_engines_do() {
+        let settled = |parts: &[&str]| {
+            let mut sentences = Sentences::default();
+            for (id, part) in parts.iter().enumerate() {
+                sentences.apply(id as u64, part, true, false);
+            }
+            sentences.settled()
+        };
+        assert_eq!(settled(&["Hello", "world"]), "Hello world");
+        assert_eq!(settled(&["你好", "world"]), "你好 world");
+        assert_eq!(settled(&["你好", "再見"]), "你好再見");
+        assert_eq!(settled(&["v3.6", "1"]), "v3.6 1");
+        assert_eq!(settled(&["", "qa", "", "go"]), "qa go");
     }
 
     #[test]

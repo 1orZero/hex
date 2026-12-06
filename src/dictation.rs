@@ -1349,6 +1349,10 @@ impl DictationCapture {
     /// first run's practice, or Stop phrase), and only for display or Stop
     /// phrase's matching. The finished clip's transcript replaces it.
     pub fn take_partial(&mut self) -> Option<Partial> {
+        #[cfg(target_os = "macos")]
+        if let Some(partial) = self.fork_dropline_partial() {
+            return Some(partial);
+        }
         self.recording.as_mut()?.stream.as_mut()?.take_partial()
     }
 

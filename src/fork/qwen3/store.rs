@@ -31,13 +31,18 @@ pub(super) fn load() -> Option<Provider> {
 fn parse(bytes: &[u8]) -> Option<Provider> {
     match serde_json::from_slice::<Saved>(bytes) {
         Ok(saved) if super::request::is_beijing(&saved.host) => Some(Provider {
+            model: match saved.model.as_deref() {
+                None => Model::Qwen3,
+                Some(id) => Model::from_id(id).unwrap_or_else(|| {
+                    tracing::warn!(
+                        id,
+                        "unknown Qwen model in the settings file; using Qwen3-ASR-Flash"
+                    );
+                    Model::Qwen3
+                }),
+            },
             host: saved.host,
             selected: saved.selected,
-            model: saved
-                .model
-                .as_deref()
-                .and_then(Model::from_id)
-                .unwrap_or(Model::Qwen3),
         }),
         Ok(_) => {
             tracing::warn!("ignoring Qwen settings with an unsupported host");

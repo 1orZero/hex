@@ -207,7 +207,7 @@ public func free(_ text: UnsafeMutablePointer<CChar>?)
 ```
 
 - 單一 `final class Socket`：使用 static 的 `URLSession(configuration: .ephemeral)`（確保金鑰不進入磁碟快取）；`URLRequest` 帶入 `Authorization: Bearer <key>`；建立 `webSocketTask(with:)` 後立即呼叫 `resume()`。`open` 以 `Unmanaged.passRetained` 回傳 handle，`close` 呼叫 `task.cancel(with: .normalClosure, reason: nil)` 後再 `release`。
-- 接收：`open` 時啟動接收迴圈，每次 `task.receive` 完成後，將 `.string` 訊息放進由 `NSLock` 保護的佇列並呼叫 `DispatchSemaphore.signal()`；`.data` 訊息略過；發生錯誤時記下狀態碼並 signal 一次後結束迴圈。`receive` 等待 semaphore（`timeoutMs`）：有訊息時回傳 `strdup` 的字串；逾時則回傳 nil 並設 `status = -2`（連線仍可用）；連線已失敗時回傳 nil 並設 `status`。
+- 接收：`open` 時啟動接收迴圈，每次 `task.receive` 完成後，將 `.string` 訊息放進由 `NSLock` 保護的佇列並呼叫 `DispatchSemaphore.signal()`；`.data` 訊息略過；發生錯誤時記下狀態碼並 signal 一次後結束迴圈。`receive` 等待 semaphore（`timeoutMs`）：有訊息時回傳 `strdup` 的字串；逾時則回傳 nil 並設 `status = -2`（連線仍可用；Rust 端 `Bridge::receive` 將 `-2` 對應為 `Ok(None)`，`failure(-2)` 只用於 `send`）；連線已失敗時回傳 nil 並設 `status`。
 - 狀態碼：失敗時若 `task.response as? HTTPURLResponse` 有狀態碼即採用（握手遭拒），否則為 `-1`。`send` 以 semaphore 等待 `task.send` 的 completion：成功回傳 0，失敗回傳相同狀態碼，逾時回傳 `-2`。
 - 不將 `Error.localizedDescription` 傳回 Rust（其中可能包含 URL）。
 
@@ -426,7 +426,7 @@ pub(super) fn final_text(samples: &[f32], vocabulary: &[String], submitted: Inst
    - `session.head.len() <= clip.len()` 且 `session.head == clip[..session.head.len()]`（同一行程的同一段錄音，樣本完全相同）；
    - `session.fed <= clip.len() + OVERFEED`；
    - `session.last_fed.elapsed() < HANDOFF_AGE`；
-   - run 尚未失敗。
+   - run 尚未失敗，或失敗屬於 `resend_cannot_help()`：這類失敗的 run 不再送出聲音，直接暫存，`final_text` 取出後回傳該失敗，不重送；其他失敗則丟棄 session，放開後整段重送。
 3. 若 `clip.len() > fed`，將 `clip[fed..]` 以每 `CHUNK_SAMPLES` 為一段轉成 `pcm16` 送出（放開後的尾段），隨後呼叫 `run.finish()`。
 4. 放進 `PARKED_RUNS` 最前端，key 為 `submitted`；超過 `PARKED` 個時移除最舊的一筆。
 
@@ -824,3 +824,15 @@ fork 畫面只在 `ui.live()` 時繪製。由雲端 Linux subagent 執行 `cargo
 | Labs › Stop phrase 不會因雲端串流而觸發 | `report_live_text` 只讀取本機串流 | 已知限制，不處理 |
 | 業務空間主機接受 WebSocket | iOS 已使用同一主機 | 第 11.1 節（業務空間主機那一輪） |
 | 準確度與延遲，與 Qwen3-ASR-Flash、本機模型的比較 | 尚未測試 | 擁有者使用後回報 |
+
+## 18. 實作後修訂（review 後）
+
+實作與 review 後，下列各點以程式為準，與前文不同處以此節為準：
+
+1. `fork::qwen3::live::feed(id, recorded) -> bool` 不再回傳文字也不收 `shows`；新增 `partial()` 取出新字。`fork_dropline_live` 在 session 開啟時決定 `recording.show_live_text`，文字經 `src/dictation.rs` 的 `take_partial` 掛勾（4 行，upstream）交給 `report_live_text`，因此 HUD 與 Labs › Stop phrase 都讀得到。第 5.1 節「不改 `src/dictation.rs`」與第 14 節第 7 項改為：upstream 只改 `build.rs` 1 行與 `dictation.rs` 的 `take_partial` 4 行。第 10 節第 23 項改為 `the_words_heard_come_out_once_per_change`。
+2. `Run::send` 以未被 socket 取走的位元組數為上限（2 MiB，約 1 分鐘 PCM）；超過時該 run 以 `Network("傳送落後")` 失敗，錄音不被阻塞，放開後整段重送。接收執行緒結束時喚醒送出執行緒，失敗的 run 隨即放開 socket。
+3. 串流句子以 `cjk_spacing::join_pieces` 串接（中文後接拉丁字會補空格）；第 5.6 節的 `join` 取消，第 10 節第 12 項改為 `sentences_join_like_the_other_engines_do`。
+4. 退回紀錄附上失敗的模型（`set_fallback(model, …)`、`last_fallback_for(model)`）：黃字顯示在失敗的那個模型列，直到下一次聽寫成功或服務被刪除；General 只在使用中的模型就是失敗的模型時顯示。
+5. 未知的 `model` id 讀成 Qwen3-ASR-Flash 並記錄一行警告。
+6. 錄音中已收到無法重送的失敗時，session 暫存其失敗為答案（第 5.8 節 `finish` 的條件）。
+7. 「失敗後重送」的 log 只在成功時記 `Qwen stream answered`。

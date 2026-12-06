@@ -370,7 +370,7 @@ pub fn local(
 pub fn wait(job: Option<Job>, local: Local) -> Result<Transcribed, String> {
     let cloud = job.as_ref().map(|job| job.cloud);
     answer(job, local, transcribe, move |fallback| match cloud {
-        Some(Cloud::Qwen(_)) => crate::fork::qwen3::set_fallback(fallback),
+        Some(Cloud::Qwen(model)) => crate::fork::qwen3::set_fallback(model, fallback),
         _ => state().fallback = fallback,
     })
 }

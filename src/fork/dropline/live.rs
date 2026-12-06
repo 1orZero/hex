@@ -1,8 +1,9 @@
 //! With a cloud service selected, macOS hotkey dictation opens no local
 //! stream and sends no live transcription requests; the service transcribes
 //! the recording after capture ends. With Qwen-Audio 3.1 streaming selected,
-//! the recording's audio goes to `qwen3::live` as it is made, and its text
-//! shows when Labs › Live text is on.
+//! the recording's audio goes to `qwen3::live` as it is made, and its words
+//! reach `report_live_text` like a local stream's: the HUD shows them when
+//! Labs › Live text is on, and Stop phrase reads them.
 
 use rubato::{Fft, Resampler};
 
@@ -25,23 +26,32 @@ impl DictationCapture {
 }
 
 /// Hands the streaming model the recording's audio it has not heard, the way
-/// `Recording::feed_stream` hands a local stream its audio, and shows its words.
+/// `Recording::feed_stream` hands a local stream its audio. Whether its words
+/// show is decided once, when the session opens, as for a local stream.
 fn stream(recording: &mut Recording) {
     let delay = recording.resampler.as_ref().map_or(0, Fft::output_delay);
     let recorded = &recording.samples[delay.min(recording.samples.len())..];
     let available = recording
         .feed_limit
         .map_or(recorded.len(), |limit| limit.min(recorded.len()));
-    let shows = crate::labs::live_text() || crate::dictation::live_text::board_demanded();
-    if let Some(partial) = crate::fork::qwen3::live::feed(
-        recording.started_at.as_nanos(),
-        &recorded[..available],
-        shows,
-    ) {
-        recording
-            .live_text
-            .get_or_insert_with(crate::dictation::live_text::Publisher::new)
-            .show(&partial);
+    if crate::fork::qwen3::live::feed(recording.started_at.as_nanos(), &recorded[..available]) {
+        recording.show_live_text =
+            crate::labs::live_text() || crate::dictation::live_text::board_demanded();
+    }
+}
+
+impl DictationCapture {
+    /// The streaming model's newest words, which `report_live_text` shows and
+    /// hands to Stop phrase the way it does a local stream's.
+    pub(super) fn fork_dropline_partial(
+        &mut self,
+    ) -> Option<crate::transcription::engine::Partial> {
+        let streaming = crate::fork::dropline::cloud() == Some(Cloud::Qwen(Model::Stream));
+        if streaming && self.recording.is_some() {
+            crate::fork::qwen3::live::partial()
+        } else {
+            None
+        }
     }
 }
 
@@ -102,12 +112,21 @@ mod tests {
         let (engine, commands) = TranscriptionEngine::for_test();
         let (mut capture, mut through) = recording(1);
         let until = std::time::Instant::now() + Duration::from_secs(3);
-        while crate::dictation::live_text::current().is_none() && std::time::Instant::now() < until
-        {
+        let mut reported = None;
+        while reported.is_none() && std::time::Instant::now() < until {
             capture.begin_stream(&engine);
             more(&mut capture, &mut through, 1);
+            reported = capture.report_live_text();
             std::thread::sleep(Duration::from_millis(20));
         }
+        assert_eq!(
+            reported,
+            Some(Partial {
+                stable: String::new(),
+                tentative: "qa-軟件".into(),
+            }),
+            "report_live_text hands the words on, as Stop phrase reads them"
+        );
         assert_eq!(
             crate::dictation::live_text::current(),
             Some(Partial {
