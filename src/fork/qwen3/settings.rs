@@ -101,7 +101,8 @@ pub(super) fn words(settings: &Settings, vocabulary: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// How many words DashScope gets, for the panel's 字典 row.
+/// How many words the super words and the dictionary make together (before the request limits
+/// of 64 characters a word and 2,000 words), for the panel's 字典 row.
 pub fn word_count(settings: &Settings, vocabulary: &[String]) -> usize {
     words(settings, vocabulary).len()
 }

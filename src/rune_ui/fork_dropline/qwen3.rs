@@ -46,9 +46,9 @@ impl Form {
         outcome.as_ref()?.as_ref().err().cloned()
     }
 
-    /// Adopts a save that finished off the UI thread; true when the form
-    /// should be drawn again. A saved service ends the form and drops the
-    /// typed key; a failure stays on the form, once.
+    /// Adopts a save that finished off the UI thread, and the settings panel's host
+    /// check; true when either should be drawn again. A saved service ends the form and
+    /// drops the typed key; a failure stays on the form, once.
     pub(super) fn finish_save(&mut self) -> bool {
         let hosted = self
             .settings
@@ -245,7 +245,13 @@ fn provider_row(ui: &Ui, p: Paint, provider: &Provider) -> El {
                 .key("actions")
                 .gap(8.0)
                 .center_y()
-                .child(settings_button(p, form.settings.is_some()))
+                .child(settings_button(
+                    p,
+                    form.settings.is_some(),
+                    form.settings
+                        .as_ref()
+                        .is_some_and(super::qwen3_settings::Panel::checking),
+                ))
                 .child(delete),
         );
     let mut view = Model::ALL.into_iter().fold(
@@ -258,9 +264,10 @@ fn provider_row(ui: &Ui, p: Paint, provider: &Provider) -> El {
     view
 }
 
-fn settings_button(p: Paint, open: bool) -> El {
+fn settings_button(p: Paint, open: bool, busy: bool) -> El {
     Button::new(if open { "收起" } else { "設定" })
         .variant(ButtonVariant::Neutral)
+        .disabled(busy)
         .on_press_tx(|ui: &mut Ui, _| {
             let form = &mut ui.fork_dropline.qwen3;
             form.confirm_delete = false;

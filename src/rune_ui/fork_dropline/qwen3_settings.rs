@@ -36,7 +36,7 @@ impl Panel {
         }
     }
 
-    fn checking(&self) -> bool {
+    pub(super) fn checking(&self) -> bool {
         self.checking
             .as_ref()
             .is_some_and(|outcome| outcome.lock().unwrap_or_else(|e| e.into_inner()).is_none())
@@ -205,6 +205,7 @@ fn host_row(p: Paint, provider: &Provider, panel: &Panel) -> El {
                 .placeholder(DEFAULT_HOST)
                 .width(None)
                 .invalid(panel.host_error.is_some())
+                .disabled(checking)
                 .on_edit(edit_access(|ui: &mut Ui| &mut panel_mut(ui).host))
                 .on_change(|ui: &mut Ui, _| panel_mut(ui).host_error = None)
                 .on_submit(|ui: &mut Ui, _| save_host(ui))

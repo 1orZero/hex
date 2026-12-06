@@ -47,7 +47,7 @@ Derek 於 2026-12-06 21:38 表示不必等他核准設計，各項採用推薦�
 | 設定 | 串流 `qwen-audio-3.1-asr-flash-message` | 非即時 `qwen-audio-3.1-asr-flash` | Qwen3-ASR-Flash |
 |---|---|---|---|
 | 語言 | `parameters.language_hints: ["zh"]` 或 `["en"]`；自動與粵語不送 | 同串流 | `asr_options.language`：`"zh"`、`"yue"`、`"en"`；自動不送 |
-| 過濾語氣詞並潤色 | `parameters.disfluency_removal_enabled` 等於設定值（目前固定為 `false`） | 不送 | 不送 |
+| 過濾語氣詞並潤色 | `parameters.disfluency_removal_enabled` 等於設定值 | 不送 | 不送 |
 | 超級熱詞 | 將合併詞表帶入 `parameters.vocabulary`，超級熱詞權重為 50，其餘為 5 | 同串流 | 將合併詞表帶入 system message（`request::terms`，超級熱詞排在最前面） |
 | 預編譯熱詞 ID | 非空時送出 `parameters.vocabulary_id`，`vocabulary` 照常送出 | 同串流 | 不送（模型不支援） |
 | 主機 | 三個模型共用 | 共用 | 共用 |
@@ -80,7 +80,7 @@ vocabulary_id: String,           // 使用者輸入的原文
 
 ### 5.1 新檔 `src/fork/qwen3/settings.rs`
 
-在 `src/fork/qwen3.rs` 加入 `mod settings;` 與 `pub use settings::{Language, Settings};`。
+在 `src/fork/qwen3.rs` 加入 `mod settings;` 與 `pub use settings::{Language, Settings, word_count};`。
 
 ```rust
 //! Qwen's recognition settings, shared by its three models: the language,
@@ -133,6 +133,9 @@ pub fn word_count(settings: &Settings, vocabulary: &[String]) -> usize
 - 新增：
 
 ```rust
+/// `text` as a bare host, as the service saves it (the panel compares it with the saved host).
+pub fn normalized_host(text: &str) -> String
+
 /// The saved settings, or the defaults without a service.
 pub fn settings() -> Settings
 
@@ -233,7 +236,7 @@ pub(super) fn view(ui: &Ui, p: Paint, provider: &Provider) -> El
 |---|---|---|
 | 主機 | 經 `normalized_host` 處理後必須符合 `is_beijing`；再以已存金鑰讀取 models list | 「這不是北京區域的 DashScope 主機」；連線或金鑰錯誤沿用 `check_key` 的訊息 |
 | 超級熱詞 | 不限制輸入；送出時依 `Settings::super_words` 解析，第 51 個以後忽略；超過 64 字的詞於 `weighted_hotwords` 略過 | 無 |
-| 預編譯熱詞 ID | 不限制輸入；送出時去除前後空白，若為空白則不送出 | 無（DashScope 拒絕時，由既有的退回機制在模型列顯示原因） |
+| 預編譯熱詞 ID | 不限制輸入；送出時去除前後空白，若為空白則不送出 | 無（2026-12-06 實測：串流與非即時對不存在的 ID 不回錯誤，直接忽略） |
 | 語言、過濾語氣詞 | 固定選項 | 無 |
 
 ## 8. 單元測試
@@ -322,7 +325,7 @@ macOS 建置依 crew 規則在指定的 Mac 上執行，Rust target 目錄使用
 | 項目 | 狀態 | 如何確認 |
 |---|---|---|
 | 非即時模型接受 `language_hints` 與 `vocabulary_id` | iOS 已送出相同欄位；Mac 尚未實測 | 第 9 節 live 測試 |
-| Qwen3-ASR-Flash 的 `asr_options.language` 接受 `yue` | iOS 已送出 | live 測試只測 `zh`；`yue` 由使用者回報 |
+| Qwen3-ASR-Flash 的 `asr_options.language` 接受 `yue` | 2026-12-06 實測：`yue` 回傳 200，未知值 `qa-xx` 回傳 400 | 已確認 |
 | 每次輸入都寫入一次 JSON | 檔案很小，`durable::write` 為原子寫入 | 單元測試 7；手動輸入時查看日誌，確認沒有寫檔錯誤 |
 | `word_count` 每次輸入都讀取 `vocabulary::terms()` | 只在超級熱詞變更時呼叫 | 輸入時沒有明顯延遲 |
-| 錯誤的預編譯熱詞 ID 會導致每次聽寫都退回本機模型 | DashScope 回傳 400 時走既有退回流程，並在模型列顯示原因 | 手動輸入錯誤 ID 並聽寫一次 |
+| 錯誤的預編譯熱詞 ID 不會導致退回本機模型 | 2026-12-06 以不存在的 `vocab-qa-fake-0000` 實測：串流與非即時照常回傳文字，DashScope 忽略該 ID | 無需處理；ID 是否有效須由使用者以自己的 ID 聽寫確認 |
