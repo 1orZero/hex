@@ -69,7 +69,7 @@
    - 錄音成為有效錄音（超過按住門檻）後開始連線，從錄音的第一個樣本（含 pre-roll）開始送出。
    - Labs › Live text 開啟時，HUD 的即時文字區顯示 DashScope 的結果：已結束的句子為 stable，還在說的句子為 tentative，皆轉成正體中文。畫面沿用 upstream 既有實作，未修改。關閉時不顯示，但錄音期間仍持續串流（D1）。
    - 放開後插入同一條連線的最終文字；失敗時依第 7 節重送或退回。
-   - `hex dictation start`／`stop` 與快速鍵走同一條 `RecognitionControl::Capture` 路徑（`CaptureKind::Hotkey`），因此同樣串流並交接。只有 local API `POST /dictations` 這類 programmatic 錄音（`start_programmatic`）upstream 原先即不串流（`begin_stream` 僅對快速鍵錄音呼叫），放開後直接整段重送。
+   - `hex dictation start`／`stop` 與快速鍵走同一條 `RecognitionControl::Capture` 路徑（`CaptureKind::Hotkey`），因此同樣串流並交接。只有 local API `POST /dictations` 這類 programmatic 錄音（`start_programmatic`）upstream 原先即不串流（`begin_stream` 僅對快速鍵錄音呼叫），放開後直接整段重送。交接只比對樣本與時效，不比對錄音 ID，所以 programmatic 錄音若在 5 秒內送出與前一段已取消錄音開頭 16,000 個樣本逐一相同的 clip（實務上只有固定音檔），會接到那個舊 session；此邊界不另處理。
 9. **非即時模型與 Qwen3-ASR-Flash 的聽寫**：錄音中不連線、不顯示即時文字，放開後送出單次請求。
 10. **History**：Speech model 欄位顯示模型名稱；退回本機時顯示「<本機模型>（<模型名稱> 失敗後改用）」，例如「Qwen3-ASR 0.6B（Qwen-Audio 3.1 串流 失敗後改用）」。
 11. **其他不變**：會議、Annotate、`/transcriptions`、`/streams` 維持使用本機模型；從選單列改選本機模型時，Dropline 與 Qwen 皆取消選用；設定不寫入 `settings.json`，因此沒有 `hex settings` key。
@@ -207,7 +207,7 @@ public func free(_ text: UnsafeMutablePointer<CChar>?)
 ```
 
 - 單一 `final class Socket`：使用 static 的 `URLSession(configuration: .ephemeral)`（確保金鑰不進入磁碟快取）；`URLRequest` 帶入 `Authorization: Bearer <key>`；建立 `webSocketTask(with:)` 後立即呼叫 `resume()`。`open` 以 `Unmanaged.passRetained` 回傳 handle，`close` 呼叫 `task.cancel(with: .normalClosure, reason: nil)` 後再 `release`。
-- 接收：`open` 時啟動接收迴圈，每次 `task.receive` 完成後，將 `.string` 訊息放進由 `NSCondition` 保護的佇列並 broadcast（實作以 `NSCondition` 取代 `NSLock`＋`DispatchSemaphore`，以免失敗後再次接收時卡住）；`.data` 訊息略過；發生錯誤時記下狀態碼並 signal 一次後結束迴圈。`receive` 等待 semaphore（`timeoutMs`）：有訊息時回傳 `strdup` 的字串；逾時則回傳 nil 並設 `status = -2`（連線仍可用；Rust 端 `Bridge::receive` 將 `-2` 對應為 `Ok(None)`，`failure(-2)` 只用於 `send`）；連線已失敗時回傳 nil 並設 `status`。
+- 接收：`open` 時啟動接收迴圈，每次 `task.receive` 完成後，將 `.string` 訊息放進由 `NSCondition` 保護的佇列並 broadcast（實作以 `NSCondition` 取代 `NSLock`＋`DispatchSemaphore`，以免失敗後再次接收時卡住）；`.data` 訊息略過；發生錯誤時記下狀態碼、broadcast 一次後結束迴圈。`receive` 以 `wait(until:)` 等待條件（`timeoutMs`）：有訊息時回傳 `strdup` 的字串；逾時則回傳 nil 並設 `status = -2`（連線仍可用；Rust 端 `Bridge::receive` 將 `-2` 對應為 `Ok(None)`，`failure(-2)` 只用於 `send`）；連線已失敗時回傳 nil 並設 `status`。
 - 狀態碼：失敗時若 `task.response as? HTTPURLResponse` 有狀態碼即採用（握手遭拒），否則為 `-1`。`send` 以 semaphore 等待 `task.send` 的 completion：成功回傳 0，失敗回傳相同狀態碼，逾時回傳 `-2`。
 - 不將 `Error.localizedDescription` 傳回 Rust（其中可能包含 URL）。
 

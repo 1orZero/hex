@@ -258,7 +258,9 @@ with the key and stores nothing when that fails. Only `dashscope.aliyuncs.com` a
   too-long clips are not resent, also when they happen while recording: the failed session is parked and
   its failure is the answer. `hex dictation start` takes the hotkey's capture path, so it streams and hands off like a hotkey
   recording; only a local API (`POST /dictations`) recording never streams (`begin_stream` runs for hotkey
-  captures only) and is sent whole.
+  captures only) and is normally sent whole. A handoff matches the clip's samples and age, not the recording,
+  so a local API clip whose first 16,000 samples equal a cancelled recording's (in practice only a fixed audio
+  file, within 5 s) takes that session over.
 - Both new models send the vocabulary as `parameters.vocabulary` (each word at weight 5, at most 2,000
   words of at most 64 characters); results are converted to Traditional Chinese like Dropline's.
 - Limits: batch and Qwen3 clips stop at 298 s after pause shortening (and Qwen3 at 10 MiB of Data URI);
