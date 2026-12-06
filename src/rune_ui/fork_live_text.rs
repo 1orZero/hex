@@ -5,7 +5,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use rune::{Anim, Cx, El, OverlayPlacement, ScreenEdge, Span, col, rich, text};
+use rune::{Anim, El, OverlayPlacement, ScreenEdge, Span, col, rich, text};
 
 use super::{PAD, PLATE_H, Plate, Spot};
 use crate::rune_ui::controls::Paint;
@@ -139,8 +139,8 @@ pub(super) fn view(state: &Plate, p: &Paint, down: bool) -> El {
 
 #[cfg(test)]
 mod tests {
-    use rune::Runtime;
     use rune::text::TextSystem;
+    use rune::{Cx, Runtime};
 
     use super::*;
 
