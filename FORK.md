@@ -256,8 +256,9 @@ with the key and stores nothing when that fails. Only `dashscope.aliyuncs.com` a
   connection as Ogg Opus in 3,200-byte frames (178 s at most) — the "resend" path. A cancelled recording's
   session ends on its own (15 s idle, or the next recording). Key refusals, 429, task failures, and
   too-long clips are not resent, also when they happen while recording: the failed session is parked and
-  its failure is the answer. A recording the CLI starts (`hex dictation start`) never streams
-  (`begin_stream` runs for hotkey captures only), so it is sent whole.
+  its failure is the answer. `hex dictation start` takes the hotkey's capture path, so it streams and hands off like a hotkey
+  recording; only a local API (`POST /dictations`) recording never streams (`begin_stream` runs for hotkey
+  captures only) and is sent whole.
 - Both new models send the vocabulary as `parameters.vocabulary` (each word at weight 5, at most 2,000
   words of at most 64 characters); results are converted to Traditional Chinese like Dropline's.
 - Limits: batch and Qwen3 clips stop at 298 s after pause shortening (and Qwen3 at 10 MiB of Data URI);

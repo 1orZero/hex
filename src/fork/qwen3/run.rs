@@ -221,6 +221,9 @@ fn send_loop(
             return;
         }
         while started && let Some(command) = queued.pop_front() {
+            if shared.done() {
+                return;
+            }
             let sent = match command {
                 Command::Audio(bytes) => {
                     let sent = socket.send_binary(&bytes);
@@ -286,6 +289,7 @@ fn read_loop(shared: &Shared, socket: &dyn Socket, commands: &mpsc::Sender<Comma
 #[cfg(test)]
 pub(super) mod fake {
     use std::collections::VecDeque;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Condvar, Mutex};
     use std::time::{Duration, Instant};
 
@@ -297,6 +301,11 @@ pub(super) mod fake {
     pub(in crate::fork::qwen3) struct Fake {
         pub texts: Mutex<Vec<String>>,
         pub binaries: Mutex<Vec<Vec<u8>>>,
+        /// How many binary frames were offered to the socket, sent or held.
+        pub attempts: AtomicUsize,
+        /// While true, a binary send waits, as one on a stalled connection does.
+        hold: Mutex<bool>,
+        released: Condvar,
         inbox: Mutex<VecDeque<Result<String, Failure>>>,
         arrived: Condvar,
     }
@@ -314,6 +323,11 @@ pub(super) mod fake {
         pub fn push_failure(&self, failure: Failure) {
             self.inbox.lock().unwrap().push_back(Err(failure));
             self.arrived.notify_all();
+        }
+
+        pub fn hold_sends(&self, hold: bool) {
+            *self.hold.lock().unwrap() = hold;
+            self.released.notify_all();
         }
 
         /// Waits up to two seconds for `ready`.
@@ -336,6 +350,11 @@ pub(super) mod fake {
         }
 
         fn send_binary(&self, bytes: &[u8]) -> Result<(), Failure> {
+            self.attempts.fetch_add(1, Ordering::SeqCst);
+            let mut hold = self.hold.lock().unwrap();
+            while *hold {
+                hold = self.released.wait(hold).unwrap();
+            }
             self.binaries.lock().unwrap().push(bytes.to_vec());
             Ok(())
         }
@@ -352,6 +371,8 @@ pub(super) mod fake {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::Ordering;
+
     use serde_json::{Value, json};
 
     use super::fake::Fake;
@@ -484,6 +505,31 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(1));
         assert_eq!(run.result(soon()), Err(Failure::Network("傳送落後".into())));
         assert!(run.failed());
+    }
+
+    #[test]
+    fn a_failed_run_sends_no_more_of_its_queued_audio() {
+        let fake = Fake::new();
+        fake.hold_sends(true);
+        let run = Run::start(opening(&fake));
+        fake.push(&started());
+        run.send(vec![1]);
+        assert!(fake.wait_until(|fake| fake.attempts.load(Ordering::SeqCst) == 1));
+        run.send(vec![2]);
+        run.send(vec![3]);
+        fake.push_failure(Failure::KeyRefused(401));
+        assert_eq!(run.result(soon()), Err(Failure::KeyRefused(401)));
+        fake.hold_sends(false);
+        let until = Instant::now() + Duration::from_secs(2);
+        while Arc::strong_count(&fake) > 1 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            fake.attempts.load(Ordering::SeqCst),
+            1,
+            "the queued frames stay unsent"
+        );
+        assert_eq!(Arc::strong_count(&fake), 1);
     }
 
     #[test]

@@ -46,12 +46,11 @@ impl DictationCapture {
     pub(super) fn fork_dropline_partial(
         &mut self,
     ) -> Option<crate::transcription::engine::Partial> {
-        let streaming = crate::fork::dropline::cloud() == Some(Cloud::Qwen(Model::Stream));
-        if streaming && self.recording.is_some() {
-            crate::fork::qwen3::live::partial()
-        } else {
-            None
+        if crate::fork::dropline::cloud() != Some(Cloud::Qwen(Model::Stream)) {
+            return None;
         }
+        let id = self.recording.as_ref()?.started_at.as_nanos();
+        crate::fork::qwen3::live::partial(id)
     }
 }
 

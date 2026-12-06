@@ -116,10 +116,14 @@ pub(crate) fn feed(id: u64, recorded: &[f32]) -> bool {
     opened
 }
 
-/// The words the recording's session has heard, when they changed since the
-/// last read.
-pub(crate) fn partial() -> Option<Partial> {
-    live().as_ref()?.run.partial()
+/// The words recording `id`'s session has heard, when they changed since the
+/// last read. A session another recording opened has none for this one.
+pub(crate) fn partial(id: u64) -> Option<Partial> {
+    live()
+        .as_ref()
+        .filter(|session| session.id == id)?
+        .run
+        .partial()
 }
 
 /// The capture ended with `clip`: the session that heard it finishes and waits
@@ -406,13 +410,14 @@ mod tests {
         let until = Instant::now() + Duration::from_secs(2);
         let mut heard = None;
         while heard.is_none() && Instant::now() < until {
-            heard = partial();
+            heard = partial(1);
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(heard.unwrap().tentative, "qa-你好");
-        assert_eq!(partial(), None);
+        assert_eq!(partial(1), None);
+        assert_eq!(partial(2), None, "another recording reads none of them");
         clear();
-        assert_eq!(partial(), None, "no session, no words");
+        assert_eq!(partial(1), None, "no session, no words");
     }
 
     #[test]
@@ -576,7 +581,7 @@ mod tests {
         let mut partials = 0;
         for end in (CHUNK_SAMPLES..=samples.len()).step_by(CHUNK_SAMPLES) {
             feed(1, &samples[..end]);
-            if partial().is_some() {
+            if partial(1).is_some() {
                 partials += 1;
             }
             std::thread::sleep(Duration::from_millis(100));

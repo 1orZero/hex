@@ -69,7 +69,7 @@
    - 錄音成為有效錄音（超過按住門檻）後開始連線，從錄音的第一個樣本（含 pre-roll）開始送出。
    - Labs › Live text 開啟時，HUD 的即時文字區顯示 DashScope 的結果：已結束的句子為 stable，還在說的句子為 tentative，皆轉成正體中文。畫面沿用 upstream 既有實作，未修改。關閉時不顯示，但錄音期間仍持續串流（D1）。
    - 放開後插入同一條連線的最終文字；失敗時依第 7 節重送或退回。
-   - `hex dictation start`／`stop` 這類由程式啟動的錄音，upstream 原先即不串流（`begin_stream` 僅對快速鍵錄音呼叫），因此放開後直接整段重送。
+   - `hex dictation start`／`stop` 與快速鍵走同一條 `RecognitionControl::Capture` 路徑（`CaptureKind::Hotkey`），因此同樣串流並交接。只有 local API `POST /dictations` 這類 programmatic 錄音（`start_programmatic`）upstream 原先即不串流（`begin_stream` 僅對快速鍵錄音呼叫），放開後直接整段重送。
 9. **非即時模型與 Qwen3-ASR-Flash 的聽寫**：錄音中不連線、不顯示即時文字，放開後送出單次請求。
 10. **History**：Speech model 欄位顯示模型名稱；退回本機時顯示「<本機模型>（<模型名稱> 失敗後改用）」，例如「Qwen3-ASR 0.6B（Qwen-Audio 3.1 串流 失敗後改用）」。
 11. **其他不變**：會議、Annotate、`/transcriptions`、`/streams` 維持使用本機模型；從選單列改選本機模型時，Dropline 與 Qwen 皆取消選用；設定不寫入 `settings.json`，因此沒有 `hex settings` key。
@@ -207,7 +207,7 @@ public func free(_ text: UnsafeMutablePointer<CChar>?)
 ```
 
 - 單一 `final class Socket`：使用 static 的 `URLSession(configuration: .ephemeral)`（確保金鑰不進入磁碟快取）；`URLRequest` 帶入 `Authorization: Bearer <key>`；建立 `webSocketTask(with:)` 後立即呼叫 `resume()`。`open` 以 `Unmanaged.passRetained` 回傳 handle，`close` 呼叫 `task.cancel(with: .normalClosure, reason: nil)` 後再 `release`。
-- 接收：`open` 時啟動接收迴圈，每次 `task.receive` 完成後，將 `.string` 訊息放進由 `NSLock` 保護的佇列並呼叫 `DispatchSemaphore.signal()`；`.data` 訊息略過；發生錯誤時記下狀態碼並 signal 一次後結束迴圈。`receive` 等待 semaphore（`timeoutMs`）：有訊息時回傳 `strdup` 的字串；逾時則回傳 nil 並設 `status = -2`（連線仍可用；Rust 端 `Bridge::receive` 將 `-2` 對應為 `Ok(None)`，`failure(-2)` 只用於 `send`）；連線已失敗時回傳 nil 並設 `status`。
+- 接收：`open` 時啟動接收迴圈，每次 `task.receive` 完成後，將 `.string` 訊息放進由 `NSCondition` 保護的佇列並 broadcast（實作以 `NSCondition` 取代 `NSLock`＋`DispatchSemaphore`，以免失敗後再次接收時卡住）；`.data` 訊息略過；發生錯誤時記下狀態碼並 signal 一次後結束迴圈。`receive` 等待 semaphore（`timeoutMs`）：有訊息時回傳 `strdup` 的字串；逾時則回傳 nil 並設 `status = -2`（連線仍可用；Rust 端 `Bridge::receive` 將 `-2` 對應為 `Ok(None)`，`failure(-2)` 只用於 `send`）；連線已失敗時回傳 nil 並設 `status`。
 - 狀態碼：失敗時若 `task.response as? HTTPURLResponse` 有狀態碼即採用（握手遭拒），否則為 `-1`。`send` 以 semaphore 等待 `task.send` 的 completion：成功回傳 0，失敗回傳相同狀態碼，逾時回傳 `-2`。
 - 不將 `Error.localizedDescription` 傳回 Rust（其中可能包含 URL）。
 
@@ -425,7 +425,7 @@ pub(super) fn final_text(samples: &[f32], vocabulary: &[String], submitted: Inst
 2. 符合以下所有條件才交接，否則 drop（cancel）：
    - `session.head.len() <= clip.len()` 且 `session.head == clip[..session.head.len()]`（同一行程的同一段錄音，樣本完全相同）；
    - `session.fed <= clip.len() + OVERFEED`；
-   - `session.last_fed.elapsed() < HANDOFF_AGE`；
+   - `session.last_fed.elapsed() < HANDOFF_AGE`（只適用於尚未失敗的 run；已失敗的 run 不再收到聲音）；
    - run 尚未失敗，或失敗屬於 `resend_cannot_help()`：這類失敗的 run 不再送出聲音，直接暫存，`final_text` 取出後回傳該失敗，不重送；其他失敗則丟棄 session，放開後整段重送。
 3. 若 `clip.len() > fed`，將 `clip[fed..]` 以每 `CHUNK_SAMPLES` 為一段轉成 `pcm16` 送出（放開後的尾段），隨後呼叫 `run.finish()`。
 4. 放進 `PARKED_RUNS` 最前端，key 為 `submitted`；超過 `PARKED` 個時移除最舊的一筆。
@@ -711,7 +711,7 @@ QWEN_LIVE_WAV=<scratch>/qa-qwen-zh.wav cargo test --locked --bin hex live_qwen_a
 4. 使用串流：點擊「Qwen-Audio 3.1 串流」的「使用」→ 選擇器關閉；General 顯示「Qwen-Audio 3.1 串流」，且「使用 Qwen 辨識」為開啟狀態；JSON 的 `model` 為串流的 id、`selected` 為 true。
 5. 切換：關閉「使用 Qwen 辨識」→ 切回本機模型；再開啟 → 仍為串流；在選擇器改選非即時 → General 顯示「Qwen-Audio 3.1 非即時」；在選擇器改選本機模型 → Qwen 取消選用。
 6. 非即時聽寫：以 `HEX_AUDIO_FIXTURE=<qa-qwen-zh.wav>` 啟動，執行 `hex dictation start --print`，播完後執行 `hex dictation stop --print` → 印出文字；History 的 Speech model 為「Qwen-Audio 3.1 非即時」。
-7. 串流聽寫（程式啟動，走整段重送）：同第 6 項但改選串流 → 印出文字；log 包含 `path=resend`。
+7. 串流聽寫（`hex dictation start`，與快速鍵同一路徑，走交接）：同第 6 項但改選串流 → 印出文字；log 包含 `path=handoff`。local API `POST /dictations` 的 programmatic 錄音則走整段重送（`path=resend`）。
 8. 串流聽寫（快速鍵，走交接）：開啟 Labs › Live text，以 fixture 啟動，用 `cua-driver` 按住 Hex Test 的聽寫快速鍵直到 fixture 播完再放開 → HUD 錄音中顯示正體文字（截圖）、插入文字，log 包含 `path=handoff`。此項無法執行時，報告須註明「未驗證」，交由擁有者在正式版確認。
 9. 上次失敗：選用非即時，以 `say` 產生 300 秒以上、無停頓的國語 WAV 作為 fixture 聽寫一次 → 不送出請求、退回本機；使用中的模型列與 General 顯示黃字「剛才改用 <本機模型>：錄音超過上限」；History 為「<本機模型>（Qwen-Audio 3.1 非即時 失敗後改用）」。
 10. 刪除：點擊服務列的「刪除」→「確定刪除？」→ 回到未新增狀態；JSON 與鑰匙圈項目（`security find-generic-password -s anomaly.hex.fork.dashscope -a <qa-data>`，不加 `-w`）皆已移除。
@@ -829,8 +829,8 @@ fork 畫面只在 `ui.live()` 時繪製。由雲端 Linux subagent 執行 `cargo
 
 實作與 review 後，下列各點以程式為準，與前文不同處以此節為準：
 
-1. `fork::qwen3::live::feed(id, recorded) -> bool` 不再回傳文字也不收 `shows`；新增 `partial()` 取出新字。`fork_dropline_live` 在 session 開啟時決定 `recording.show_live_text`，文字經 `src/dictation.rs` 的 `take_partial` 掛勾（4 行，upstream）交給 `report_live_text`，因此 HUD 與 Labs › Stop phrase 都讀得到。第 5.1 節「不改 `src/dictation.rs`」與第 14 節第 7 項改為：upstream 只改 `build.rs` 1 行與 `dictation.rs` 的 `take_partial` 4 行。第 10 節第 23 項改為 `the_words_heard_come_out_once_per_change`。
-2. `Run::send` 以未被 socket 取走的位元組數為上限（2 MiB，約 1 分鐘 PCM）；超過時該 run 以 `Network("傳送落後")` 失敗，錄音不被阻塞，放開後整段重送。接收執行緒結束時喚醒送出執行緒，失敗的 run 隨即放開 socket。
+1. `fork::qwen3::live::feed(id, recorded) -> bool` 不再回傳文字也不收 `shows`；新增 `partial(id)` 取出該錄音 session 的新字（其他錄音的 session 不會被讀到）。`fork_dropline_live` 在 session 開啟時決定 `recording.show_live_text`，文字經 `src/dictation.rs` 的 `take_partial` 掛勾（4 行，upstream）交給 `report_live_text`，因此 HUD 與 Labs › Stop phrase 都讀得到。第 5.1 節「不改 `src/dictation.rs`」與第 14 節第 7 項改為：upstream 只改 `build.rs` 1 行與 `dictation.rs` 的 `take_partial` 4 行。第 10 節第 23 項改為 `the_words_heard_come_out_once_per_change`。
+2. `Run::send` 以未被 socket 取走的位元組數為上限（2 MiB，約 1 分鐘 PCM）；超過時該 run 以 `Network("傳送落後")` 失敗，錄音不被阻塞，放開後整段重送。接收執行緒結束時喚醒送出執行緒，送出執行緒不再送出已排隊的音訊；失敗的 run 在正在進行的那一次 send 結束後即放開 socket（一次 send 最久 10 秒）。
 3. 串流句子以 `cjk_spacing::join_pieces` 串接（中文後接拉丁字會補空格）；第 5.6 節的 `join` 取消，第 10 節第 12 項改為 `sentences_join_like_the_other_engines_do`。
 4. 退回紀錄附上失敗的模型（`set_fallback(model, …)`、`last_fallback_for(model)`）：黃字顯示在失敗的那個模型列，直到下一次聽寫成功或服務被刪除；General 只在使用中的模型就是失敗的模型時顯示。
 5. 未知的 `model` id 讀成 Qwen3-ASR-Flash 並記錄一行警告。
