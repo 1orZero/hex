@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 
 use crate::fork::dropline::client::{self, Request, Transport};
 
-pub(super) const MODEL: &str = "qwen3-asr-flash";
 const PATH: &str = "/compatible-mode/v1/chat/completions";
 const MODELS_PATH: &str = "/compatible-mode/v1/models";
 const PUBLIC_HOST: &str = "dashscope.aliyuncs.com";
@@ -28,6 +27,9 @@ const MAX_COMPLETION_TOKENS: u64 = 4_095;
 /// A second attempt runs only when this much of the wait is left.
 const RETRY_FLOOR: Duration = Duration::from_secs(5);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_HOTWORDS: usize = 2_000;
+const MAX_HOTWORD_CHARS: usize = 64;
+const HOTWORD_WEIGHT: u32 = 5;
 
 /// Why DashScope gave no text, as General and the picker show it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +44,7 @@ pub(crate) enum Failure {
     InvalidResponse,
     TooLong,
     Encoding(String),
+    TaskFailed(String),
 }
 
 impl Failure {
@@ -49,6 +52,20 @@ impl Failure {
     /// timeout, a refusal, and a rate limit would only repeat.
     fn retryable(&self) -> bool {
         matches!(self, Self::Http(502..=504) | Self::Network(_))
+    }
+
+    /// A whole-recording resend can't fix these: the key, the limit, the task, or the length.
+    pub(super) fn resend_cannot_help(&self) -> bool {
+        matches!(
+            self,
+            Self::NotConfigured
+                | Self::Keychain(_)
+                | Self::KeyRefused(_)
+                | Self::RateLimited
+                | Self::TaskFailed(_)
+                | Self::TooLong
+                | Self::Encoding(_)
+        )
     }
 }
 
@@ -65,6 +82,7 @@ impl fmt::Display for Failure {
             Self::InvalidResponse => write!(f, "回應格式錯誤"),
             Self::TooLong => write!(f, "錄音超過上限"),
             Self::Encoding(detail) => write!(f, "編碼失敗：{detail}"),
+            Self::TaskFailed(code) => write!(f, "DashScope 錯誤（{code}）"),
         }
     }
 }
@@ -130,7 +148,7 @@ pub(super) fn body(ogg: &[u8], terms: Option<&str>) -> Result<Vec<u8>, Failure> 
         "content": [{"type": "input_audio", "input_audio": {"data": uri}}],
     }));
     let body = json!({
-        "model": MODEL,
+        "model": super::Model::Qwen3.id(),
         "messages": messages,
         "stream": false,
         "asr_options": {"enable_itn": true},
@@ -211,7 +229,7 @@ pub(super) fn answer(status: u16, body: &[u8], terms: Option<&str>) -> Result<St
     }
 }
 
-fn transport_failure(failure: client::Failure) -> Failure {
+pub(super) fn transport_failure(failure: client::Failure) -> Failure {
     match failure {
         client::Failure::Timeout => Failure::Timeout,
         client::Failure::Network(detail) => Failure::Network(detail),
@@ -232,6 +250,31 @@ pub(super) fn recognize(
     deadline: Instant,
 ) -> Result<String, Failure> {
     let url = format!("https://{host}{PATH}");
+    send_with_retry(
+        transport,
+        &url,
+        key,
+        body,
+        ogg_bytes,
+        deadline,
+        &|status, body| answer(status, body, terms),
+    )
+}
+
+/// Reads a response's status and body.
+pub(super) type Answer<'a> = dyn Fn(u16, &[u8]) -> Result<String, Failure> + 'a;
+
+/// One JSON POST of `body` to `url`, sent once more after a gateway error or
+/// a network failure when [`RETRY_FLOOR`] of `deadline` is left.
+pub(super) fn send_with_retry(
+    transport: &dyn Transport,
+    url: &str,
+    key: &str,
+    body: Vec<u8>,
+    ogg_bytes: usize,
+    deadline: Instant,
+    answer: &Answer<'_>,
+) -> Result<String, Failure> {
     for attempt in 1..=2 {
         let wait = timeout(ogg_bytes).min(deadline.saturating_duration_since(Instant::now()));
         if wait.is_zero() {
@@ -240,14 +283,14 @@ pub(super) fn recognize(
         let result = transport
             .send(Request {
                 method: "POST",
-                url: &url,
+                url,
                 bearer: key,
                 content_type: Some("application/json"),
                 body: body.clone(),
                 timeout: wait,
             })
             .map_err(transport_failure)
-            .and_then(|response| answer(response.status, &response.body, terms));
+            .and_then(|response| answer(response.status, &response.body));
         let again = attempt == 1
             && deadline.saturating_duration_since(Instant::now()) >= RETRY_FLOOR
             && result.as_ref().err().is_some_and(Failure::retryable);
@@ -280,7 +323,26 @@ pub(super) fn check_key(transport: &dyn Transport, host: &str, key: &str) -> Res
     }
 }
 
-fn base64(bytes: &[u8]) -> String {
+/// The streaming and batch models' `parameters.vocabulary`: each word at weight 5, trimmed,
+/// without duplicates (compared in lower case), at most 2,000 in order, each at most 64 characters.
+pub(super) fn hotwords(vocabulary: &[String]) -> Option<serde_json::Map<String, Value>> {
+    let mut seen = std::collections::HashSet::new();
+    let mut words = serde_json::Map::new();
+    for term in vocabulary.iter().map(|term| term.trim()) {
+        if term.is_empty() || term.chars().count() > MAX_HOTWORD_CHARS {
+            continue;
+        }
+        if words.len() == MAX_HOTWORDS {
+            break;
+        }
+        if seen.insert(term.to_lowercase()) {
+            words.insert(term.to_owned(), json!(HOTWORD_WEIGHT));
+        }
+    }
+    (!words.is_empty()).then_some(words)
+}
+
+pub(super) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
@@ -305,6 +367,8 @@ fn base64(bytes: &[u8]) -> String {
 mod tests {
     use std::cell::RefCell;
     use std::collections::VecDeque;
+
+    use serde_json::Map;
 
     use super::*;
     use crate::fork::dropline::client::Response;
@@ -400,6 +464,56 @@ mod tests {
             Some(Failure::TooLong)
         );
         assert!(body(&vec![0; 10_000], None).is_ok());
+    }
+
+    #[test]
+    fn hotwords_weigh_every_word_five_without_duplicates() {
+        let words = [" qa-甲 ", "QA-甲", "", "Dropline"].map(String::from);
+        assert_eq!(
+            hotwords(&words),
+            Some(Map::from_iter([
+                ("qa-甲".to_owned(), json!(5)),
+                ("Dropline".to_owned(), json!(5)),
+            ]))
+        );
+        assert_eq!(hotwords(&[]), None);
+        let many: Vec<String> = (0..2_005).map(|i| format!("qa-詞{i}")).collect();
+        let kept = hotwords(&many).unwrap();
+        assert_eq!(kept.len(), 2_000);
+        assert!(kept.contains_key("qa-詞1999") && !kept.contains_key("qa-詞2000"));
+        let long = ["字".repeat(65), "字".repeat(64)];
+        assert_eq!(hotwords(&long).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn failures_that_a_resend_cannot_fix() {
+        for failure in [
+            Failure::KeyRefused(401),
+            Failure::RateLimited,
+            Failure::TaskFailed("qa".into()),
+            Failure::TooLong,
+            Failure::Encoding("qa".into()),
+            Failure::NotConfigured,
+            Failure::Keychain("qa".into()),
+        ] {
+            assert!(failure.resend_cannot_help(), "{failure:?}");
+        }
+        for failure in [
+            Failure::Timeout,
+            Failure::Network("qa".into()),
+            Failure::Http(500),
+            Failure::InvalidResponse,
+        ] {
+            assert!(!failure.resend_cannot_help(), "{failure:?}");
+        }
+    }
+
+    #[test]
+    fn a_task_failure_reads_with_its_code() {
+        assert_eq!(
+            Failure::TaskFailed("qa-code".into()).to_string(),
+            "DashScope 錯誤（qa-code）"
+        );
     }
 
     #[test]

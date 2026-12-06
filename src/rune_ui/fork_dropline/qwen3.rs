@@ -1,6 +1,7 @@
-//! Qwen3-ASR-Flash in the picker's custom services section (`crate::fork::qwen3`,
-//! macOS): its row, the form that adds it, and the actions on a saved one.
-//! Names and helpers shared with Dropline's row come from `super::macos`.
+//! Qwen (阿里雲百煉) in the picker's custom services section (`crate::fork::qwen3`,
+//! macOS): the service row, the form that adds it, and one row for each of
+//! its three models. Names and helpers shared with Dropline's row come from
+//! `super::macos`.
 
 use std::sync::Arc;
 
@@ -9,8 +10,8 @@ use rune_kit::{Button, ButtonVariant, TextInput};
 
 use super::super::controls::{ButtonKind, Paint, PushSize, button, status_dot};
 use super::super::{Ui, picker};
-use super::macos::{Outcome, fallback_line, line, local_name, name};
-use crate::fork::qwen3::{self as service, DEFAULT_HOST, NAME, Provider};
+use super::macos::{Outcome, fallback_line, line, name};
+use crate::fork::qwen3::{self as service, DEFAULT_HOST, Model, PROVIDER_NAME, Provider};
 
 /// The add form and the service's pending actions.
 #[derive(Default)]
@@ -88,7 +89,7 @@ fn add_row(p: Paint) -> El {
         .py(12.0)
         .gap(16.0)
         .center_y()
-        .child(name(p, NAME).grow(1.0))
+        .child(name(p, PROVIDER_NAME).grow(1.0))
         .child(button(
             p,
             "fork-qwen3-new",
@@ -139,7 +140,7 @@ fn form_view(ui: &Ui, p: Paint) -> El {
         .key("fork-qwen3-form")
         .py(12.0)
         .gap(8.0)
-        .child(name(p, NAME))
+        .child(name(p, PROVIDER_NAME))
         .child(field("host-row", "主機", host))
         .child(field("key-row", "API 金鑰", key));
     if let Some(error) = form.save_error() {
@@ -200,26 +201,6 @@ fn save(ui: &mut Ui) {
 
 fn provider_row(ui: &Ui, p: Paint, provider: &Provider) -> El {
     let form = &ui.fork_dropline.qwen3;
-    let mut copy = col()
-        .key("copy")
-        .grow(1.0)
-        .shrink()
-        .gap(2.0)
-        .child(name(p, NAME))
-        .child(line(
-            p,
-            "facts",
-            format!("{} · 失敗時改用 {}", provider.host, local_name(ui)),
-            p.faint(),
-        ));
-    if let Some(fallback) = service::last_fallback() {
-        copy = copy.child(line(
-            p,
-            "fallback",
-            fallback_line(ui, &fallback),
-            p.warning(),
-        ));
-    }
     let delete = if form.confirm_delete {
         button(
             p,
@@ -235,7 +216,51 @@ fn provider_row(ui: &Ui, p: Paint, provider: &Provider) -> El {
             .build_small_push(p.k)
             .key("fork-qwen3-delete")
     };
-    let choice = if provider.selected {
+    let service = row()
+        .key("fork-qwen3-provider-row")
+        .py(12.0)
+        .gap(16.0)
+        .center_y()
+        .child(
+            col()
+                .key("copy")
+                .grow(1.0)
+                .shrink()
+                .gap(2.0)
+                .child(name(p, PROVIDER_NAME))
+                .child(line(p, "facts", provider.host.clone(), p.faint())),
+        )
+        .child(row().key("actions").gap(8.0).center_y().child(delete));
+    Model::ALL.into_iter().fold(
+        col().key("fork-qwen3-provider").child(service),
+        |view, model| view.child(model_row(ui, p, provider, model)),
+    )
+}
+
+/// One of the service's models: its name, why it last failed while in use, and
+/// the button that makes it the dictation's model.
+fn model_row(ui: &Ui, p: Paint, provider: &Provider, model: Model) -> El {
+    let key = match model {
+        Model::Stream => "stream",
+        Model::Batch => "batch",
+        Model::Qwen3 => "qwen3",
+    };
+    let in_use = provider.selected && provider.model == model;
+    let mut copy = col()
+        .key("copy")
+        .grow(1.0)
+        .shrink()
+        .gap(2.0)
+        .child(name(p, model.title()));
+    if let Some(fallback) = service::last_fallback_for(model) {
+        copy = copy.child(line(
+            p,
+            "fallback",
+            fallback_line(ui, &fallback),
+            p.warning(),
+        ));
+    }
+    let choice = if in_use {
         row()
             .key("in-use")
             .h(28.0)
@@ -251,33 +276,27 @@ fn provider_row(ui: &Ui, p: Paint, provider: &Provider) -> El {
     } else {
         Button::new("使用")
             .variant(ButtonVariant::Neutral)
-            .on_press_tx(|ui: &mut Ui, _| use_service(ui))
+            .on_press_tx(move |ui: &mut Ui, _| use_model(ui, model))
             .build_small_push(p.k)
-            .key("fork-qwen3-use")
+            .key(format!("fork-qwen-use-{key}"))
     };
     row()
-        .key("fork-qwen3-provider")
+        .key(format!("fork-qwen-model-{key}"))
         .role("listitem")
-        .label(NAME)
-        .py(12.0)
+        .label(model.title())
+        .pl(16.0)
+        .py(8.0)
         .gap(16.0)
         .center_y()
         .child(copy)
-        .child(
-            row()
-                .key("actions")
-                .gap(8.0)
-                .center_y()
-                .child(delete)
-                .child(choice),
-        )
+        .child(choice)
 }
 
-fn use_service(ui: &mut Ui) {
+fn use_model(ui: &mut Ui, model: Model) {
     if !ui.live() {
         return;
     }
-    match service::select(true) {
+    match service::select_model(model) {
         Ok(()) => {
             ui.fork_dropline.qwen3 = Form::default();
             picker::close(ui);

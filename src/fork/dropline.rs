@@ -1,5 +1,5 @@
 //! Dropline's private API as a custom transcription provider (macOS), and the
-//! cloud dictation's routing point: with Qwen3-ASR-Flash selected instead,
+//! cloud dictation's routing point: with a Qwen model selected instead,
 //! [`job`] and [`wait`] hand the clip to [`crate::fork::qwen3`].
 //!
 //! When the provider is selected, a finished dictation's clip is shortened at
@@ -54,7 +54,7 @@ pub struct Provider {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cloud {
     Dropline,
-    Qwen3,
+    Qwen(crate::fork::qwen3::Model),
 }
 
 impl Cloud {
@@ -62,7 +62,7 @@ impl Cloud {
     fn name(self) -> &'static str {
         match self {
             Self::Dropline => NAME,
-            Self::Qwen3 => crate::fork::qwen3::NAME,
+            Self::Qwen(model) => model.title(),
         }
     }
 
@@ -70,14 +70,14 @@ impl Cloud {
     fn short(self) -> &'static str {
         match self {
             Self::Dropline => "Dropline",
-            Self::Qwen3 => crate::fork::qwen3::NAME,
+            Self::Qwen(model) => model.title(),
         }
     }
 
     fn log_name(self) -> &'static str {
         match self {
             Self::Dropline => "dropline-private",
-            Self::Qwen3 => "dashscope-qwen3",
+            Self::Qwen(model) => model.log_name(),
         }
     }
 }
@@ -87,7 +87,7 @@ pub fn cloud() -> Option<Cloud> {
     if selected() {
         Some(Cloud::Dropline)
     } else if crate::fork::qwen3::selected() {
-        Some(Cloud::Qwen3)
+        Some(Cloud::Qwen(crate::fork::qwen3::model()))
     } else {
         None
     }
@@ -300,13 +300,19 @@ pub struct Job {
 /// instant, which later names it to [`history_model`].
 pub fn job(samples: &[f32], submitted: Instant) -> Option<Job> {
     let cloud = cloud()?;
+    match cloud {
+        Cloud::Qwen(crate::fork::qwen3::Model::Stream) => {
+            crate::fork::qwen3::live::finish(samples, submitted)
+        }
+        _ => crate::fork::qwen3::live::clear(),
+    }
     let prepared = match cloud {
         Cloud::Dropline => state()
             .prepared
             .take()
             .filter(|(_, at)| at.elapsed() < SESSION_AGE)
             .map(|(session, _)| session),
-        Cloud::Qwen3 => None,
+        Cloud::Qwen(_) => None,
     };
     Some(Job {
         samples: samples.to_vec(),
@@ -364,7 +370,7 @@ pub fn local(
 pub fn wait(job: Option<Job>, local: Local) -> Result<Transcribed, String> {
     let cloud = job.as_ref().map(|job| job.cloud);
     answer(job, local, transcribe, move |fallback| match cloud {
-        Some(Cloud::Qwen3) => crate::fork::qwen3::set_fallback(fallback),
+        Some(Cloud::Qwen(model)) => crate::fork::qwen3::set_fallback(model, fallback),
         _ => state().fallback = fallback,
     })
 }
@@ -454,8 +460,8 @@ pub fn history_model(submitted: Instant) -> Option<String> {
 }
 
 fn transcribe(job: &Job) -> Result<String, client::Failure> {
-    if job.cloud == Cloud::Qwen3 {
-        return crate::fork::qwen3::transcribe(&job.samples, &job.vocabulary)
+    if let Cloud::Qwen(model) = job.cloud {
+        return crate::fork::qwen3::transcribe(model, &job.samples, &job.vocabulary, job.submitted)
             .map_err(|failure| client::Failure::Qwen3(failure.to_string()));
     }
     let (endpoint, bearer) = credentials()?;
@@ -538,7 +544,7 @@ pub(crate) fn keychain_account() -> String {
 }
 
 /// A random UUID (version 4), lowercased.
-fn new_session() -> String {
+pub(crate) fn new_session() -> String {
     let mut bytes = [0_u8; 16];
     if getrandom::fill(&mut bytes).is_err() {
         let nanos = SystemTime::now()
@@ -563,6 +569,7 @@ fn new_session() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fork::qwen3::Model;
 
     #[test]
     fn sessions_are_version_four_uuids() {
@@ -609,7 +616,7 @@ mod tests {
 
     fn qwen3_job() -> Job {
         Job {
-            cloud: Cloud::Qwen3,
+            cloud: Cloud::Qwen(Model::Qwen3),
             ..qa_job()
         }
     }
@@ -758,7 +765,7 @@ mod tests {
         assert!(matches!(fallback, Some(None)));
         assert_eq!(
             history_model(submitted).as_deref(),
-            Some(crate::fork::qwen3::NAME)
+            Some(Model::Qwen3.title())
         );
         engine
             .foreground(vec![], Box::new(|_, _| Ok(String::new())))
@@ -807,11 +814,65 @@ mod tests {
     }
 
     #[test]
+    fn a_stream_failure_names_the_model_in_history() {
+        let engine = engine();
+        let runs = Arc::new(AtomicUsize::new(0));
+        let job = Job {
+            cloud: Cloud::Qwen(Model::Stream),
+            ..qa_job()
+        };
+        let submitted = job.submitted;
+        let job = Some(job);
+        let local = local(
+            &job,
+            &engine,
+            None,
+            None,
+            vec![0.0; 1_600],
+            counted(&runs, Duration::ZERO),
+        )
+        .unwrap();
+        let transcribed = answer(
+            job,
+            local,
+            |_| Err(client::Failure::Qwen3("逾時".into())),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(transcribed.text, "qa-本機");
+        let model = crate::history::dictation_model().unwrap();
+        assert_eq!(
+            history_model(submitted),
+            Some(format!("{model}（Qwen-Audio 3.1 串流 失敗後改用）"))
+        );
+    }
+
+    #[test]
+    fn the_selected_qwen_model_takes_the_clip() {
+        let _serial = crate::fork::qwen3::live::serial_for_test();
+        let clip = [0.0_f32; 1_600];
+        crate::fork::qwen3::select_for_test(true);
+        for model in [Model::Batch, Model::Stream] {
+            crate::fork::qwen3::use_model_for_test(model);
+            assert_eq!(
+                job(&clip, Instant::now()).unwrap().cloud,
+                Cloud::Qwen(model)
+            );
+        }
+        crate::fork::qwen3::use_model_for_test(Model::Qwen3);
+        crate::fork::qwen3::select_for_test(false);
+    }
+
+    #[test]
     fn the_selected_cloud_takes_the_clip() {
+        let _serial = crate::fork::qwen3::live::serial_for_test();
         let clip = [0.0_f32; 1_600];
         assert!(job(&clip, Instant::now()).is_none());
         crate::fork::qwen3::select_for_test(true);
-        assert_eq!(job(&clip, Instant::now()).unwrap().cloud, Cloud::Qwen3);
+        assert_eq!(
+            job(&clip, Instant::now()).unwrap().cloud,
+            Cloud::Qwen(Model::Qwen3)
+        );
         select_for_test(true);
         // Not `job`: with Dropline it would take the session a capture
         // prepared, which a meeting test sharing this process may be reading.

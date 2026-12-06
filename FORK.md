@@ -11,8 +11,8 @@ built. The fork's `dev` branch is kept as it was and is no longer used.
 Fork code lives in files upstream does not have; upstream files carry only the hooks below. When a
 fork change has to touch an upstream file, add a row here with the file, the hook (the function or
 line), and the purpose, so whoever resolves a release merge knows what to keep. The hooks belong to
-the Dropline private API provider (see "Dropline private API"), Qwen3-ASR-Flash, which shares the
-Dropline hooks (see "Qwen3-ASR-Flash (DashScope)"), the iPhone vocabulary link (see
+the Dropline private API provider (see "Dropline private API"), Qwen (DashScope), which shares the
+Dropline hooks (see "Qwen (DashScope)"), the iPhone vocabulary link (see
 "Vocabulary"), screen text (see "Screen text"), Traditional Chinese in Annotate and meetings (see
 "Traditional Chinese in Annotate and meetings"), meetings through Dropline (see "Meetings through
 Dropline"), the Output pane's switches (see "Output switches"), continued dictations in History (see
@@ -35,8 +35,10 @@ them, not features.
 | `src/rune_ui/picker.rs` | `fork_dropline::model_chosen()` at the top of `choose`; `content.children(fork_dropline::section(ui, p))` after the body in `modal` | Choosing a local model in the picker stops using Dropline; the picker's last section adds, uses, and deletes the provider. |
 | `src/rune_ui/picker/compare.rs`, `src/rune_ui/picker/list.rs` | `#[cfg(target_os = "macos")] State::InUse if crate::rune_ui::fork_dropline::local_is_fallback(ui) => { … fallback_badge(p) }` before `State::InUse => facts::in_use(p),` (4 lines each) | While Dropline is in use, the local model's card and row read 失敗時改用 instead of In use. |
 | `src/rune_ui/general.rs` | `fork_dropline::model_name(ui, model.name.as_ref())` in the Speech model button; `let description = description.or_else(\|\| super::fork_dropline::status(ui, p));` right before the `rows.push(icon_described_row(… "transcription" …))` that shows the row | General names Dropline while it is in use and shows the last fallback. |
-| `src/rune_ui/general.rs` | `basics`: `#[cfg(target_os = "macos")] rows.extend(super::fork_dropline::general_rows(ui, p));` right after the `rows.push(icon_described_row(… "transcription" …))` (2 lines) | General's switch for each configured cloud service (使用 Dropline 辨識, 使用 Qwen3-ASR-Flash 辨識), under the Speech model row. |
-| `src/rune_ui.rs` | `poll`: `changed |= fork_dropline::poll(ui);` right after `changed |= vocabulary::poll(ui);` (1 line; it does nothing off macOS) | Adopts a finished background save of Dropline or Qwen3-ASR-Flash: the form is drawn again with the result, and a saved service drops the typed key. |
+| `src/rune_ui/general.rs` | `basics`: `#[cfg(target_os = "macos")] rows.extend(super::fork_dropline::general_rows(ui, p));` right after the `rows.push(icon_described_row(… "transcription" …))` (2 lines) | General's switch for each configured cloud service (使用 Dropline 辨識, 使用 Qwen 辨識), under the Speech model row. |
+| `src/dictation.rs` | `cancel`: `#[cfg(target_os = "macos")] self.fork_dropline_cancel();` before `self.recording = None;` (2 lines) | A cancelled recording ends its Qwen-Audio 3.1 串流 session, so queued audio is not uploaded and no later clip is handed to it. |
+| `src/dictation.rs` | `take_partial`: `#[cfg(target_os = "macos")] if let Some(partial) = self.fork_dropline_partial() { return Some(partial); }` at the top (4 lines) | While Qwen-Audio 3.1 串流 is selected, `report_live_text` shows and returns its words (the HUD, Stop phrase), as it does a local stream's. |
+| `src/rune_ui.rs` | `poll`: `changed |= fork_dropline::poll(ui);` right after `changed |= vocabulary::poll(ui);` (1 line; it does nothing off macOS) | Adopts a finished background save of Dropline or Qwen: the form is drawn again with the result, and a saved service drops the typed key. |
 | `src/capture_host.rs` | `scrawl_engine`: `let transcriber = crate::fork::annotate::traditional(transcriber);` first (macOS, 2 lines) | Annotate's capture engine transcribes through the conversion, whichever of Hex's model or Apple Speech `ChosenTranscriber` picks. |
 | `src/capture_host/replay.rs` | after `let transcriber = ChosenTranscriber;` in the replay's finish: `let transcriber = crate::fork::annotate::Traditional(std::sync::Arc::new(transcriber));` (macOS, 2 lines) | The 15 s replay transcribes with its own `ChosenTranscriber`, outside the engine. |
 | `src/meeting/transcript.rs` | `TrackTranscript::accept_bounded`: `let transcript = crate::fork::traditional::transcript(transcript);` first (macOS, 2 lines) | Every meeting chunk before its words are joined with spaces: the in-call draft, the final pass, a track rebuilt from its WAV, and imports. |
@@ -55,6 +57,7 @@ them, not features.
 | `ios/HEXMobile/HEXMobileApp.swift` | `.forkVocabularyLinks()` on `ContentView`, before its `.onOpenURL` (1 line) | Adds a second URL handler for vocabulary links; upstream's handler ignores hosts other than `keyboard`. |
 | `ios/HEXMobile/CustomVocabularyEditor.swift` | `.onReceive(… .forkVocabularyLinkAdded)` after upstream's `.onReceive(… .hexWordsListsDidChange)`, which follows the editor's `.onAppear` (3 lines) | Reloads the editor's cached list after a link adds a term; otherwise the editor's next add or remove writes its stale list back and drops the linked term. |
 | `build.rs` | `compile_swift_bridge("fork/screen_text", …)` and the Vision link, after the calendar bridge (2 lines) | Builds screen text's Swift bridge, `src/fork/screen_text.swift`. |
+| `build.rs` | `compile_swift_bridge("fork/dashscope_socket", "HEXForkDashScope", &[], None);` after the Vision link (1 line) | Builds the Qwen streaming model's WebSocket bridge, `src/fork/dashscope_socket.swift`. |
 | `src/recognition/context_watch.rs` | `ContextWatch.screen_text` (the last field, after upstream's `screen` and `caret`) and `ScreenTextRead::start()` in `start`; `self.screen_text.begin()`, `.intend()`, `.cancel()` at the end of `begin`, `intend`, and `cancel`; in `finish`, `let screen_text = self.screen_text.finish();` before `finish_snapshot` and `snapshot.fork_screen_text = screen_text;` before `Ok(snapshot)` (8 lines) | One read per capture, started when the capture becomes real or when a short tap finishes, dropped by a cancel, and handed to the snapshot `finish` returns. |
 | `src/recognition/capture_actions.rs` | `handle_hotkey_action`, `HotkeyAction::Start`: `context.screen_text.raw(raw);` after `context.begin();` (1 line) | A raw dictation (the raw shortcut, `hex dictation start --raw`) runs no transformation, so it reads nothing. |
 | `src/dictation/context.rs` | `ContextSnapshot.fork_screen_text` (macOS), the last field, after upstream's `bundle_name`; `fork_screen_text: Default::default()` after `bundle_name` in `snapshot_of` and in `capture_for_meeting`'s two `Self { … }` (6 lines) | The snapshot a capture finishes with carries its read. |
@@ -105,9 +108,12 @@ anomalyco/hex#1734, so the fork no longer carries it in `crates/capture/build.rs
 - `fork/test_mac_install.sh` and `fork/test_mac_bundle.sh`: isolated installation and Mac bundle checks.
 - `src/fork.rs`, `src/fork/dropline.rs`, `src/fork/dropline/`, and `src/rune_ui/fork_dropline.rs`: the
   Dropline private API provider in the Mac app.
-- `src/fork/qwen3.rs`, `src/fork/qwen3/`, `src/rune_ui/fork_dropline/qwen3.rs`,
-  `docs/design/mac-qwen3-asr-flash.pen`, `docs/design/mac-qwen3-asr-flash/`, and
-  `docs/plans/mac-qwen3-asr-flash.md`: Qwen3-ASR-Flash in the Mac app, its design, and its plan.
+- `src/fork/qwen3.rs`, `src/fork/qwen3/` (`batch`, `stream`, `run`, `socket`, `live`, `request`, `store`),
+  `src/fork/dashscope_socket.swift`, `src/rune_ui/fork_dropline/qwen3.rs`,
+  `docs/design/mac-qwen3-asr-flash.pen`, `docs/design/mac-qwen3-asr-flash/`,
+  `docs/plans/mac-qwen3-asr-flash.md`, `docs/design/mac-qwen-audio-3-1.pen`,
+  `docs/design/mac-qwen-audio-3-1/`, and `docs/plans/mac-qwen-audio-3-1.md`: the Qwen models in the Mac
+  app, their designs, and their plans.
 - `ios/HEXShared/Fork/`, `ios/HEXMobile/Fork/`, and `ios/HEXMobileTests/ForkDropline*Tests.swift`: the same
   provider in the iPhone app.
 - `ios/HEXMobile/Fork/VocabularyLink.swift` and `ios/HEXMobileTests/Fork/VocabularyLinkTests.swift`: the
@@ -190,7 +196,8 @@ heard no speech, so the dictation inserts nothing and does not fall back.
   macOS's encoder.
 - Saving adds the provider; choosing it with 使用 selects it, and choosing a local model in the picker or
   the menu bar stops using it.
-- `job` and `wait` in `src/fork/dropline.rs` are also where Qwen3-ASR-Flash takes the clip: live text and
+- `fork_dropline_live` also hands the recording to `fork::qwen3::live` while Qwen-Audio 3.1 串流 is selected.
+- `job` and `wait` in `src/fork/dropline.rs` are also where Qwen takes the clip: live text and
   the local fallback follow whether any cloud service is selected (`dropline::cloud_selected()`), not
   only Dropline.
 
@@ -208,39 +215,78 @@ This describes this branch's `ios/`, which is no longer built; the installed iPh
   with the app.
 - Saving the provider selects it.
 
-## Qwen3-ASR-Flash (DashScope)
+## Qwen (DashScope)
 
-A second cloud dictation service on the Mac, "Qwen3-ASR-Flash", beside Dropline. Its row sits under
-Dropline's in the model picker's custom services section. Adding it asks for a DashScope host and an API
-key; saving first reads `GET /compatible-mode/v1/models` with the key and stores nothing when that fails.
-Only `dashscope.aliyuncs.com` and `<workspace>.cn-beijing.maas.aliyuncs.com` hosts are accepted.
+A second cloud dictation service on the Mac, "Qwen（阿里雲百煉）", beside Dropline, with three models that
+share one host and one key: Qwen-Audio 3.1 串流 (`qwen-audio-3.1-asr-flash-message`, WebSocket),
+Qwen-Audio 3.1 非即時 (`qwen-audio-3.1-asr-flash`, one HTTPS request), and Qwen3-ASR-Flash
+(`qwen3-asr-flash`, OpenAI-compatible). The service's row sits under Dropline's in the model picker's
+custom services section: the service row (host, 刪除) and one indented row per model (使用 / 使用中).
+Adding it asks for a DashScope host and an API key; saving first reads `GET /compatible-mode/v1/models`
+with the key and stores nothing when that fails. Only `dashscope.aliyuncs.com` and
+`<workspace>.cn-beijing.maas.aliyuncs.com` hosts are accepted. Saving does not select a model.
 
-- One service per dictation. Selecting Qwen3-ASR-Flash deselects Dropline and the reverse; choosing a
-  local model in the picker or the menu bar deselects both. General has one switch per configured
-  service (使用 Qwen3-ASR-Flash 辨識 beside 使用 Dropline 辨識). Meetings stay on the local model
-  unless Dropline is selected.
-- Like Dropline, a finished dictation's clip is sent once: long pauses shortened, 24 kbit/s Ogg Opus, one
-  `POST https://<host>/compatible-mode/v1/chat/completions` with `model: qwen3-asr-flash`, `stream: false`,
-  and `asr_options.enable_itn: true` (no `language`: always automatic). The text is converted to
-  Traditional Chinese with the same rules as Dropline's and replaces the local text; corrections, modes,
-  transformations, and paste are unchanged. No live text is shown or sent while it is selected.
-- Vocabulary terms go in a `system` message (`", "`-joined, whole words, at most 3,000 characters).
-  A reply that echoes a qualifying run of at least two terms is no speech: nothing is inserted and the local
-  model does not run.
-- Limits: 298 s of audio after pause shortening and 10 MiB of Data URI (`TooLong`); each wait is 10 s plus
-  1 ms per 30 Ogg bytes, within a 25 s budget per dictation. 502, 503, 504 and network errors are sent once
-  more when 5 s of the budget is left; timeouts, 429, refused keys, and too long recordings are not.
-  A reply that hits the output limit is a bad response.
+- One service per dictation. Selecting a Qwen model deselects Dropline and the reverse; choosing a local
+  model in the picker or the menu bar deselects both. General has one switch per configured service
+  (使用 Qwen 辨識 beside 使用 Dropline 辨識); the Qwen switch selects the model chosen last, Qwen3-ASR-Flash
+  when none was. Meetings stay on the local model unless Dropline is selected.
+- The routing hooks are Dropline's: `fork::dropline::job` and `wait` hand the clip to
+  `fork::qwen3::transcribe(model, …)`, and `cloud()` names `Cloud::Qwen(model)`.
+- Qwen3-ASR-Flash: a finished dictation's clip is sent once: long pauses shortened, 24 kbit/s Ogg Opus, one
+  `POST https://<host>/compatible-mode/v1/chat/completions` with `stream: false` and
+  `asr_options.enable_itn: true` (no `language`: always automatic). Vocabulary terms go in a `system`
+  message (`", "`-joined, whole words, at most 3,000 characters); a reply that echoes a qualifying run of at
+  least two terms is no speech: nothing is inserted and the local model does not run.
+- 非即時: the same clip, one `POST https://<host>/api/v1/services/aigc/multimodal-generation/generation`
+  (`input.messages` with the Ogg as a Data URI, `parameters.format: opus`, `sample_rate: "16000"`,
+  `keep_dialect: true`, `vocabulary`), read from `output.text`. No `X-DashScope-SSE` header is sent
+  (`client::Request` has no custom headers; live-tested that DashScope answers JSON without it).
+- 串流: while a hotkey recording is made, `fork_dropline_live` in `src/fork/dropline/live.rs` (the
+  `#[path]` module `dictation.rs` includes) hands the recording's audio to `fork::qwen3::live::feed`, 16 kHz
+  s16le over one WebSocket (`wss://<host>/api-ws/v1/inference`, run-task `streaming: duplex`, `format: pcm`,
+  `intermediate_result_enabled`, `heartbeat`, `keep_dialect`, `disfluency_removal_enabled: false`). The
+  WebSocket is `URLSessionWebSocketTask` in `src/fork/dashscope_socket.swift`, behind `qwen3::socket`. The
+  recording always streams. Its words reach `report_live_text` through `take_partial` (the hook in the
+  table above), so the HUD shows them only when Labs › Live text is on or the first run's practice field wants the plate
+  (decided once, when the session opens), and Labs › Stop phrase reads them like a local stream's; the
+  words are read only while one of these (or a `/dictations` client) asks for them, as for a local stream. Audio that the socket has not taken
+  stays under about 2 MiB; a run that falls further behind fails (nothing blocks capture) and the recording
+  is sent whole. When the capture ends with the clip the session heard (same first
+  16,000 samples, at most 0.5 s past the clip), `fork::dropline::job` calls `live::finish`: the tail is
+  sent, finish-task goes out, and the run is parked; `wait` takes its result (10 s at most, within the
+  budget) — the "handoff" path. Any other clip, or a failure a resend can mend, is sent whole on a new
+  connection as Ogg Opus in 3,200-byte frames (178 s at most) — the "resend" path. A cancelled recording's
+  session ends at the cancel (the `cancel` hook above), or on its own after 15 s idle. Key refusals, 429, task failures, and
+  too-long clips are not resent, also when they happen while recording: the failed session is parked and
+  its failure is the answer. `hex dictation start` takes the hotkey's capture path, so it streams and hands off like a hotkey
+  recording; only a local API (`POST /dictations`) recording never streams (`begin_stream` runs for hotkey
+  captures only) and is sent whole.
+  Known limitation: only `DictationCapture::cancel` ends a session. The Labs path that keeps a shortcut-cancelled
+  recording's words (`CancelSpoken` in `src/dictation/audio.rs`) finishes the recording instead, so its
+  session lingers until the next recording or 15 s idle; a local API clip that begins with the very same
+  16,000 samples within 5 s would then be handed to it. Real microphone audio never repeats exactly.
+- Both new models send the vocabulary as `parameters.vocabulary` (each word at weight 5, at most 2,000
+  words of at most 64 characters); results are converted to Traditional Chinese like Dropline's.
+- Limits: batch and Qwen3 clips stop at 298 s after pause shortening (and Qwen3 at 10 MiB of Data URI);
+  each wait is 10 s plus 1 ms per 30 Ogg bytes, within a 25 s budget per dictation. 502, 503, 504 and
+  network errors are sent once more when 5 s of the budget is left; timeouts, 429, refused keys, and too
+  long recordings are not. A Qwen3 reply that hits the output limit is a bad response.
 - Any failure runs the local model on the same clip and records why (General and the picker show the last
-  one). DashScope's own error messages are never logged, shown, or kept. History names the service, or
-  the local model followed by `（Qwen3-ASR-Flash 失敗後改用）`.
-- Storage: `fork/dashscope-qwen3.json` (`{"host": …, "selected": …}`) in the data folder; the key in the
-  Keychain (service `anomaly.hex.fork.dashscope`, account = the data folder). Neither is in
-  `settings.json`, so `hex settings` has no key for them. Once saved, the key is never shown again, and the form's copy of it is dropped as soon as the save succeeds (`fork_dropline::poll`).
-- Differences from the iPhone's Qwen3-ASR-Flash (`ForkDashScopeQwen3.swift`): no language menu; the terms
-  come from `vocabulary::terms()`; the key's Keychain item is keyed by the data folder and not an app group;
-  network failures carry the `net::reason` detail.
-- The design is `docs/design/mac-qwen3-asr-flash.pen` and the plan `docs/plans/mac-qwen3-asr-flash.md`.
+  one, on the model that failed until that Qwen model next answers or the service is deleted; a local or Dropline
+  dictation does not clear it). DashScope's own error messages are never logged, shown, or kept; only the
+  task's `error_code`. History names the model, or the local model followed by `（<model> 失敗後改用）`.
+- Storage: `fork/dashscope-qwen3.json` (`{"host": …, "selected": …, "model": …}`; a file without `model`
+  reads as Qwen3-ASR-Flash) in the data folder; the key in the Keychain (service
+  `anomaly.hex.fork.dashscope`, account = the data folder). Neither is in `settings.json`, so
+  `hex settings` has no key for them. Once saved, the key is never shown again, and the form's copy of it is
+  dropped as soon as the save succeeds (`fork_dropline::poll`).
+- Differences from the iPhone's (`ForkDashScope*.swift`): no 過濾語氣詞並潤色 setting (always `false`), no
+  language menu (always automatic, no `language_hints`), no super hotwords or `vocabulary_id` (every word
+  weighs 5), live text shows by Labs › Live text and not 「Show what I say」, the handoff compares the
+  samples of the same process, and no `X-DashScope-SSE` header. Sentences join like the other engines'
+  pieces (`cjk_spacing::join_pieces`), so a Chinese sentence followed by a Latin one gets a space.
+- The designs are `docs/design/mac-qwen3-asr-flash.pen` and `docs/design/mac-qwen-audio-3-1.pen`; the plans
+  are `docs/plans/mac-qwen3-asr-flash.md` and `docs/plans/mac-qwen-audio-3-1.md`.
 
 ## Traditional Chinese in Annotate and meetings
 

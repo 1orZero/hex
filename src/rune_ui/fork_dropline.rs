@@ -65,7 +65,7 @@ mod macos {
     /// These start the pane errors a failed General switch shows, so the
     /// next switch that works clears them and no one else's.
     const SWITCH_ERROR: &str = "無法切換 Dropline：";
-    const QWEN3_SWITCH_ERROR: &str = "無法切換 Qwen3-ASR-Flash：";
+    const QWEN3_SWITCH_ERROR: &str = "無法切換 Qwen：";
 
     pub(super) type Outcome = Arc<Mutex<Option<Result<(), String>>>>;
 
@@ -152,7 +152,7 @@ mod macos {
         }
         match dropline::cloud() {
             Some(dropline::Cloud::Dropline) => NAME,
-            Some(dropline::Cloud::Qwen3) => service::NAME,
+            Some(dropline::Cloud::Qwen(model)) => model.title(),
             None => name,
         }
     }
@@ -166,7 +166,7 @@ mod macos {
         }
         let fallback = match dropline::cloud()? {
             dropline::Cloud::Dropline => dropline::last_fallback(),
-            dropline::Cloud::Qwen3 => service::last_fallback(),
+            dropline::Cloud::Qwen(_) => service::last_fallback(),
         };
         Some(match fallback {
             Some(fallback) => (fallback_line(ui, &fallback), p.warning()),
@@ -214,7 +214,7 @@ mod macos {
                 switch_row(
                     p,
                     "fork-qwen3-switch",
-                    "使用 Qwen3-ASR-Flash 辨識",
+                    "使用 Qwen 辨識",
                     service::selected(),
                     service::select,
                     QWEN3_SWITCH_ERROR,
