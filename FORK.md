@@ -18,7 +18,8 @@ Dropline hooks (see "Qwen (DashScope)"), the iPhone vocabulary link (see
 Dropline"), the Output pane's switches (see "Output switches"), continued dictations in History (see
 "Continued dictations in History"), the Jev key (see "Jev key"), wrapped live text (see "Live text wraps (macOS)"), and the Mac bundle identity (see "Mac app"). Every hook in a file all three OSes build runs only on macOS (behind
 `#[cfg(target_os = "macos")]`, or after `build.rs`'s macOS check), so Linux and Windows build upstream's
-code unchanged. The `clean_summary` cut in `src/meeting/notes.rs` and the
+code unchanged. The one exception is the live text hooks, which every OS compiles but which change behavior
+only on macOS (`fork::enabled()` is false elsewhere). The `clean_summary` cut in `src/meeting/notes.rs` and the
 `keep_across` hook in `src/meeting/transcript.rs` are upstream fixes carried before a release has
 them, not features.
 

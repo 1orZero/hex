@@ -150,7 +150,7 @@ upstream 的 live_text 測試不更動，全部照常通過。
 2. 改用 Qwen-Audio 3.1 串流說同樣的話：行為相同；已結束的句子是一般色，正在說的句子是淡色。
 3. 短句仍維持一行膠囊，位置與目前相同。
 4. 觸發一則失敗通知：一行、緊貼 HUD。
-5. `git diff origin/stable --stat` 顯示的 upstream 檔案只有 `src/rune_ui/live_text.rs`（約 10 行），其餘皆為 `src/rune_ui/fork_live_text.rs` 與 `FORK.md`。
+5. `git diff origin/stable --stat` 顯示的 upstream 程式檔案只有 `src/rune_ui/live_text.rs`（約 10 行），其餘程式與文件皆為 fork 專屬：`src/rune_ui/fork_live_text.rs`、`FORK.md`，以及本功能的計畫與設計檔（`docs/plans/`、`docs/design/`）。
 6. `scripts/check` 全部通過；snapshot 圖檔與設計稿一致。
 
 ## 9. 指令
