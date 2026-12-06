@@ -130,7 +130,12 @@ impl Run {
     }
 
     pub(super) fn failed(&self) -> bool {
-        self.shared.result().as_ref().is_some_and(Result::is_err)
+        self.failure().is_some()
+    }
+
+    /// Why the run ended without text, if it has.
+    pub(super) fn failure(&self) -> Option<Failure> {
+        self.shared.result().as_ref()?.as_ref().err().cloned()
     }
 
     pub(super) fn cancel(&self) {

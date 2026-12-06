@@ -129,16 +129,23 @@ pub(crate) fn finish(clip: &[f32], submitted: Instant) {
     };
     let same = session.head.len() <= clip.len()
         && session.head == clip[..session.head.len()]
-        && session.fed <= clip.len() + OVERFEED
-        && session.last_fed.elapsed() < HANDOFF_AGE
-        && !session.run.failed();
+        && session.fed <= clip.len() + OVERFEED;
     if !same {
         return;
     }
-    for tail in clip[session.fed.min(clip.len())..].chunks(CHUNK_SAMPLES) {
-        session.run.send(stream::pcm16(tail));
+    match session.run.failure() {
+        // A refusal a resend can't mend is the dictation's answer: it is parked
+        // as it is, and `final_text` returns it without sending the clip again.
+        Some(failure) if failure.resend_cannot_help() => {}
+        Some(_) => return,
+        None if session.last_fed.elapsed() >= HANDOFF_AGE => return,
+        None => {
+            for tail in clip[session.fed.min(clip.len())..].chunks(CHUNK_SAMPLES) {
+                session.run.send(stream::pcm16(tail));
+            }
+            session.run.finish();
+        }
     }
-    session.run.finish();
     tracing::info!(
         sent_ms = session.fed / 16,
         clip_ms = clip.len() / 16,
@@ -486,6 +493,45 @@ mod tests {
         );
         assert_eq!(result, Err(Failure::KeyRefused(401)));
         assert_eq!(opened_count(), 1, "a refusal opens no new run");
+    }
+
+    #[test]
+    fn a_refusal_while_recording_is_the_answer_and_a_network_failure_is_resent() {
+        for (failure, resent) in [
+            (Failure::KeyRefused(401), false),
+            (Failure::RateLimited, false),
+            (Failure::TaskFailed("qa-code".into()), false),
+            (Failure::Network("qa".into()), true),
+        ] {
+            let _serial = begin();
+            let clip = audio_of(4_000);
+            feed(1, &clip[..2_000], false);
+            let fake = opened(0);
+            fake.push(&started());
+            assert!(fake.wait_until(|fake| bytes_sent(fake) == 4_000));
+            fake.push_failure(failure.clone());
+            let until = Instant::now() + Duration::from_secs(2);
+            while live().as_ref().is_some_and(|session| !session.run.failed())
+                && Instant::now() < until
+            {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let submitted = Instant::now();
+            finish(&clip, submitted);
+            let result = final_text(
+                &clip,
+                &[],
+                submitted,
+                Instant::now() + Duration::from_secs(5),
+            );
+            if resent {
+                assert_eq!(result, Ok("qa-重送".into()), "{failure:?}");
+                assert_eq!(opened_count(), 2);
+            } else {
+                assert_eq!(result, Err(failure.clone()), "{failure:?}");
+                assert_eq!(opened_count(), 1, "{failure:?} opens no new run");
+            }
+        }
     }
 
     #[test]

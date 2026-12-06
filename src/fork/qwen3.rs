@@ -362,6 +362,23 @@ mod tests {
     }
 
     #[test]
+    fn models_round_trip_through_their_ids() {
+        for model in Model::ALL {
+            assert_eq!(Model::from_id(model.id()), Some(model));
+        }
+        assert_eq!(Model::ALL, [Model::Stream, Model::Batch, Model::Qwen3]);
+        assert_eq!(
+            Model::ALL.map(Model::title),
+            [
+                "Qwen-Audio 3.1 串流",
+                "Qwen-Audio 3.1 非即時",
+                "Qwen3-ASR-Flash"
+            ]
+        );
+        assert_eq!(Model::from_id("qa-unknown"), None);
+    }
+
+    #[test]
     fn tests_never_read_the_saved_selection() {
         assert!(!selected());
         select_for_test(true);

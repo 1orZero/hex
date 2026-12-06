@@ -250,9 +250,10 @@ with the key and stores nothing when that fails. Only `dashscope.aliyuncs.com` a
   sent, finish-task goes out, and the run is parked; `wait` takes its result (10 s at most, within the
   budget) — the "handoff" path. Any other clip, or a failure a resend can mend, is sent whole on a new
   connection as Ogg Opus in 3,200-byte frames (178 s at most) — the "resend" path. A cancelled recording's
-  session ends on its own (15 s idle, or the next recording). Key and host failures, 429, task failures,
-  and too-long clips are not resent. Programmatic recordings (`hex dictation start`) open no local stream
-  upstream, so they resend.
+  session ends on its own (15 s idle, or the next recording). Key refusals, 429, task failures, and
+  too-long clips are not resent, also when they happen while recording: the failed session is parked and
+  its failure is the answer. Recordings the CLI starts (`hex dictation start`) call `begin_stream` too, so
+  they hand off like a hotkey recording.
 - Both new models send the vocabulary as `parameters.vocabulary` (each word at weight 5, at most 2,000
   words of at most 64 characters); results are converted to Traditional Chinese like Dropline's.
 - Limits: batch and Qwen3 clips stop at 298 s after pause shortening (and Qwen3 at 10 MiB of Data URI);
