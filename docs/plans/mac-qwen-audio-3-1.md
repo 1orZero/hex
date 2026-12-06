@@ -69,7 +69,7 @@
    - 錄音成為有效錄音（超過按住門檻）後開始連線，從錄音的第一個樣本（含 pre-roll）開始送出。
    - Labs › Live text 開啟時，HUD 的即時文字區顯示 DashScope 的結果：已結束的句子為 stable，還在說的句子為 tentative，皆轉成正體中文。畫面沿用 upstream 既有實作，未修改。關閉時不顯示，但錄音期間仍持續串流（D1）。
    - 放開後插入同一條連線的最終文字；失敗時依第 7 節重送或退回。
-   - `hex dictation start`／`stop` 與快速鍵走同一條 `RecognitionControl::Capture` 路徑（`CaptureKind::Hotkey`），因此同樣串流並交接。只有 local API `POST /dictations` 這類 programmatic 錄音（`start_programmatic`）upstream 原先即不串流（`begin_stream` 僅對快速鍵錄音呼叫），放開後直接整段重送。交接只比對樣本與時效，不比對錄音 ID，所以 programmatic 錄音若在 5 秒內送出與前一段已取消錄音開頭 16,000 個樣本逐一相同的 clip（實務上只有固定音檔），會接到那個舊 session；此邊界不另處理。
+   - `hex dictation start`／`stop` 與快速鍵走同一條 `RecognitionControl::Capture` 路徑（`CaptureKind::Hotkey`），因此同樣串流並交接。只有 local API `POST /dictations` 這類 programmatic 錄音（`start_programmatic`）upstream 原先即不串流（`begin_stream` 僅對快速鍵錄音呼叫），放開後直接整段重送。已取消的錄音其 session 在取消時即結束（§18），因此 programmatic 錄音不會接到它。
 9. **非即時模型與 Qwen3-ASR-Flash 的聽寫**：錄音中不連線、不顯示即時文字，放開後送出單次請求。
 10. **History**：Speech model 欄位顯示模型名稱；退回本機時顯示「<本機模型>（<模型名稱> 失敗後改用）」，例如「Qwen3-ASR 0.6B（Qwen-Audio 3.1 串流 失敗後改用）」。
 11. **其他不變**：會議、Annotate、`/transcriptions`、`/streams` 維持使用本機模型；從選單列改選本機模型時，Dropline 與 Qwen 皆取消選用；設定不寫入 `settings.json`，因此沒有 `hex settings` key。
@@ -118,7 +118,7 @@ flowchart TD
 | `FORK.md` | 修改 | 第 13 節 |
 | `docs/design/mac-qwen-audio-3-1.pen`、`docs/design/mac-qwen-audio-3-1/*.png` | 已在本計畫分支 | 設計稿 |
 
-不改：`Cargo.toml`、`Cargo.lock`、`src/dictation.rs`、`src/parakeet.rs`、`src/dictation/live_text.rs`、`src/rune_ui.rs`、`src/rune_ui/general.rs`、`src/rune_ui/picker*.rs`、`src/macos_rune.rs`、`src/fork/dropline/client.rs`、`scripts/*-exceptions.txt`、labs、`site/`、`docs/features/`。新增檔案皆置於 `src/fork/qwen3/` 子資料夾，每個檔案的非測試行數均低於 800 行。
+不改：`Cargo.toml`、`Cargo.lock`、`src/parakeet.rs`、`src/dictation/live_text.rs`、`src/rune_ui.rs`、`src/rune_ui/general.rs`、`src/rune_ui/picker*.rs`、`src/macos_rune.rs`、`src/fork/dropline/client.rs`、`scripts/*-exceptions.txt`、labs、`site/`、`docs/features/`。新增檔案皆置於 `src/fork/qwen3/` 子資料夾，每個檔案的非測試行數均低於 800 行。
 
 ### 5.2 `src/fork/qwen3.rs` 與 `store.rs`
 
@@ -738,7 +738,7 @@ fork 畫面只在 `ui.live()` 時繪製。由雲端 Linux subagent 執行 `cargo
 4. 選用非即時模型時，單次聽寫只送出一個 HTTPS 請求（重試時為兩個），錄音中沒有任何連線。
 5. 失敗、逾時或錄音過長時，插入本機模型對同一段錄音的文字並顯示原因；空字串不插入也不退回。
 6. Dropline 與 Qwen3-ASR-Flash 的行為及既有測試不變；#60 存下的設定檔升級後仍為 Qwen3-ASR-Flash，選用狀態不變。
-7. upstream 檔案只修改 `build.rs` 1 行。
+7. upstream 檔案只修改 `build.rs` 1 行與 `src/dictation.rs` 的 `take_partial`、`cancel` 掛勾（共 6 行）。
 8. log、測試輸出、PR 與回報中皆無金鑰、業務空間主機、DashScope 錯誤訊息與聽寫文字。
 9. golden 沒有變更。
 10. FORK.md 已依第 13 節更新。
@@ -747,7 +747,7 @@ fork 畫面只在 `ui.live()` 時繪製。由雲端 Linux subagent 執行 `cargo
 
 - 同一個測試或問題連續修正 2 次仍失敗。
 - 遇到計畫未涵蓋的設計決定，或程式碼位置、名稱與計畫不符（特別是第 5.10 節用到的 `Recording` 欄位）。
-- 需要修改第 5.1 節「不改」清單中的檔案，或 upstream 改動超出 `build.rs` 1 行。
+- 需要修改第 5.1 節「不改」清單中的檔案，或 upstream 改動超出 `build.rs` 1 行與 `src/dictation.rs` 的兩處掛勾。
 - live 測試顯示事件格式與第 5.6 節不同（例如中間結果為差量而非整句），或非即時不傳送 `X-DashScope-SSE` 時未回傳 `output.text`。
 - 出現任何 golden 變更。
 - 擁有者在第 16 節選擇了標註「停下交回」的選項。
@@ -829,10 +829,10 @@ fork 畫面只在 `ui.live()` 時繪製。由雲端 Linux subagent 執行 `cargo
 
 實作與 review 後，下列各點以程式為準，與前文不同處以此節為準：
 
-1. `fork::qwen3::live::feed(id, recorded) -> bool` 不再回傳文字也不收 `shows`；新增 `partial(id)` 取出該錄音 session 的新字（其他錄音的 session 不會被讀到）。`fork_dropline_live` 在 session 開啟時決定 `recording.show_live_text`，文字經 `src/dictation.rs` 的 `take_partial` 掛勾（4 行，upstream）交給 `report_live_text`，因此 HUD 與 Labs › Stop phrase 都讀得到。第 5.1 節「不改 `src/dictation.rs`」與第 14 節第 7 項改為：upstream 只改 `build.rs` 1 行與 `dictation.rs` 的 `take_partial` 4 行。第 10 節第 23 項改為 `the_words_heard_come_out_once_per_change`。
+1. `fork::qwen3::live::feed(id, recorded) -> bool` 不再回傳文字也不收 `shows`；新增 `partial(id)` 取出該錄音 session 的新字（其他錄音的 session 不會被讀到）。`fork_dropline_live` 在 session 開啟時決定 `recording.show_live_text`，文字經 `src/dictation.rs` 的 `take_partial` 掛勾（4 行，upstream）交給 `report_live_text`，因此 HUD 與 Labs › Stop phrase 都讀得到。`fork_dropline_partial` 只在有人要字時才取字（Labs › Live text、Labs › Stop phrase 或 `live_text::demanded()`），與本機 engine 的條件相同。`DictationCapture::cancel` 的掛勾（2 行，upstream）在錄音被取消時結束該錄音的 session（`live::cancel(id)`），所以已排隊的音訊不會再送出，之後的 clip 也不會交接給它。upstream 只改 `build.rs` 1 行與 `dictation.rs` 6 行（`take_partial` 4 行、`cancel` 2 行）。第 10 節第 23 項改為 `the_words_heard_come_out_once_per_change`。
 2. `Run::send` 以未被 socket 取走的位元組數為上限（2 MiB，約 1 分鐘 PCM）；超過時該 run 以 `Network("傳送落後")` 失敗，錄音不被阻塞，放開後整段重送。接收執行緒結束時喚醒送出執行緒，送出執行緒不再送出已排隊的音訊；失敗的 run 在正在進行的那一次 send 結束後即放開 socket（一次 send 最久 10 秒）。
 3. 串流句子以 `cjk_spacing::join_pieces` 串接（中文後接拉丁字會補空格）；第 5.6 節的 `join` 取消，第 10 節第 12 項改為 `sentences_join_like_the_other_engines_do`。
-4. 退回紀錄附上失敗的模型（`set_fallback(model, …)`、`last_fallback_for(model)`）：黃字顯示在失敗的那個模型列，直到下一次聽寫成功或服務被刪除；General 只在使用中的模型就是失敗的模型時顯示。
+4. 退回紀錄附上失敗的模型（`set_fallback(model, …)`、`last_fallback_for(model)`）：黃字顯示在失敗的那個模型列，直到該 Qwen 模型下一次成功回答或服務被刪除（本機或 Dropline 的聽寫成功不會清除）；General 只在使用中的模型就是失敗的模型時顯示。
 5. 未知的 `model` id 讀成 Qwen3-ASR-Flash 並記錄一行警告。
 6. 錄音中已收到無法重送的失敗時，session 暫存其失敗為答案（第 5.8 節 `finish` 的條件）。
 7. 「失敗後重送」的 log 只在成功時記 `Qwen stream answered`。

@@ -1305,6 +1305,8 @@ impl DictationCapture {
     }
 
     pub fn cancel(&mut self) {
+        #[cfg(target_os = "macos")]
+        self.fork_dropline_cancel();
         self.recording = None;
     }
 

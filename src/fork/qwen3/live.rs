@@ -161,6 +161,15 @@ pub(crate) fn finish(clip: &[f32], submitted: Instant) {
     parked.truncate(PARKED);
 }
 
+/// Ends recording `id`'s session when that recording is cancelled, so audio
+/// still queued for it is never uploaded and no later clip can be handed to it.
+pub(crate) fn cancel(id: u64) {
+    let mut live = live();
+    if live.as_ref().is_some_and(|session| session.id == id) {
+        live.take();
+    }
+}
+
 /// Drops any session and parked run: another service or model took the dictation.
 pub(crate) fn clear() {
     live().take();
@@ -393,6 +402,40 @@ mod tests {
             "the cancelled session sends nothing more"
         );
         clear();
+    }
+
+    #[test]
+    fn a_cancelled_recording_ends_its_session() {
+        let _serial = begin();
+        let heard = audio_of(4_000);
+        feed(1, &heard);
+        cancel(2);
+        assert!(
+            !feed(1, &heard),
+            "another recording's cancel changes nothing"
+        );
+        cancel(1);
+        opened(0).push(&started());
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(
+            bytes_sent(&opened(0)),
+            0,
+            "the cancelled session sends nothing"
+        );
+        let submitted = Instant::now();
+        finish(&heard, submitted);
+        let text = final_text(
+            &heard,
+            &[],
+            submitted,
+            Instant::now() + Duration::from_secs(5),
+        );
+        assert_eq!(
+            text,
+            Ok("qa-重送".into()),
+            "an identical clip is sent whole"
+        );
+        assert_eq!(opened_count(), 2);
     }
 
     #[test]

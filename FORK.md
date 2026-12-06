@@ -36,6 +36,7 @@ them, not features.
 | `src/rune_ui/picker/compare.rs`, `src/rune_ui/picker/list.rs` | `#[cfg(target_os = "macos")] State::InUse if crate::rune_ui::fork_dropline::local_is_fallback(ui) => { … fallback_badge(p) }` before `State::InUse => facts::in_use(p),` (4 lines each) | While Dropline is in use, the local model's card and row read 失敗時改用 instead of In use. |
 | `src/rune_ui/general.rs` | `fork_dropline::model_name(ui, model.name.as_ref())` in the Speech model button; `let description = description.or_else(\|\| super::fork_dropline::status(ui, p));` right before the `rows.push(icon_described_row(… "transcription" …))` that shows the row | General names Dropline while it is in use and shows the last fallback. |
 | `src/rune_ui/general.rs` | `basics`: `#[cfg(target_os = "macos")] rows.extend(super::fork_dropline::general_rows(ui, p));` right after the `rows.push(icon_described_row(… "transcription" …))` (2 lines) | General's switch for each configured cloud service (使用 Dropline 辨識, 使用 Qwen 辨識), under the Speech model row. |
+| `src/dictation.rs` | `cancel`: `#[cfg(target_os = "macos")] self.fork_dropline_cancel();` before `self.recording = None;` (2 lines) | A cancelled recording ends its Qwen-Audio 3.1 串流 session, so queued audio is not uploaded and no later clip is handed to it. |
 | `src/dictation.rs` | `take_partial`: `#[cfg(target_os = "macos")] if let Some(partial) = self.fork_dropline_partial() { return Some(partial); }` at the top (4 lines) | While Qwen-Audio 3.1 串流 is selected, `report_live_text` shows and returns its words (the HUD, Stop phrase), as it does a local stream's. |
 | `src/rune_ui.rs` | `poll`: `changed |= fork_dropline::poll(ui);` right after `changed |= vocabulary::poll(ui);` (1 line; it does nothing off macOS) | Adopts a finished background save of Dropline or Qwen: the form is drawn again with the result, and a saved service drops the typed key. |
 | `src/capture_host.rs` | `scrawl_engine`: `let transcriber = crate::fork::annotate::traditional(transcriber);` first (macOS, 2 lines) | Annotate's capture engine transcribes through the conversion, whichever of Hex's model or Apple Speech `ChosenTranscriber` picks. |
@@ -246,21 +247,20 @@ with the key and stores nothing when that fails. Only `dashscope.aliyuncs.com` a
   `intermediate_result_enabled`, `heartbeat`, `keep_dialect`, `disfluency_removal_enabled: false`). The
   WebSocket is `URLSessionWebSocketTask` in `src/fork/dashscope_socket.swift`, behind `qwen3::socket`. The
   recording always streams. Its words reach `report_live_text` through `take_partial` (the hook in the
-  table above), so the HUD shows them only when Labs › Live text is on (decided once, when the session
-  opens) and Labs › Stop phrase reads them like a local stream's. Audio that the socket has not taken
+  table above), so the HUD shows them only when Labs › Live text is on or the first run's practice field wants the plate
+  (decided once, when the session opens), and Labs › Stop phrase reads them like a local stream's; the
+  words are read only while one of these (or a `/dictations` client) asks for them, as for a local stream. Audio that the socket has not taken
   stays under about 2 MiB; a run that falls further behind fails (nothing blocks capture) and the recording
   is sent whole. When the capture ends with the clip the session heard (same first
   16,000 samples, at most 0.5 s past the clip), `fork::dropline::job` calls `live::finish`: the tail is
   sent, finish-task goes out, and the run is parked; `wait` takes its result (10 s at most, within the
   budget) — the "handoff" path. Any other clip, or a failure a resend can mend, is sent whole on a new
   connection as Ogg Opus in 3,200-byte frames (178 s at most) — the "resend" path. A cancelled recording's
-  session ends on its own (15 s idle, or the next recording). Key refusals, 429, task failures, and
+  session ends at the cancel (the `cancel` hook below), or on its own after 15 s idle. Key refusals, 429, task failures, and
   too-long clips are not resent, also when they happen while recording: the failed session is parked and
   its failure is the answer. `hex dictation start` takes the hotkey's capture path, so it streams and hands off like a hotkey
   recording; only a local API (`POST /dictations`) recording never streams (`begin_stream` runs for hotkey
-  captures only) and is normally sent whole. A handoff matches the clip's samples and age, not the recording,
-  so a local API clip whose first 16,000 samples equal a cancelled recording's (in practice only a fixed audio
-  file, within 5 s) takes that session over.
+  captures only) and is sent whole.
 - Both new models send the vocabulary as `parameters.vocabulary` (each word at weight 5, at most 2,000
   words of at most 64 characters); results are converted to Traditional Chinese like Dropline's.
 - Limits: batch and Qwen3 clips stop at 298 s after pause shortening (and Qwen3 at 10 MiB of Data URI);
@@ -268,7 +268,8 @@ with the key and stores nothing when that fails. Only `dashscope.aliyuncs.com` a
   network errors are sent once more when 5 s of the budget is left; timeouts, 429, refused keys, and too
   long recordings are not. A Qwen3 reply that hits the output limit is a bad response.
 - Any failure runs the local model on the same clip and records why (General and the picker show the last
-  one, on the model that failed until a later dictation answers or the service is deleted). DashScope's own error messages are never logged, shown, or kept; only the
+  one, on the model that failed until that Qwen model next answers or the service is deleted; a local or Dropline
+  dictation does not clear it). DashScope's own error messages are never logged, shown, or kept; only the
   task's `error_code`. History names the model, or the local model followed by `（<model> 失敗後改用）`.
 - Storage: `fork/dashscope-qwen3.json` (`{"host": …, "selected": …, "model": …}`; a file without `model`
   reads as Qwen3-ASR-Flash) in the data folder; the key in the Keychain (service

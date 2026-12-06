@@ -512,11 +512,12 @@ mod tests {
         let fake = Fake::new();
         fake.hold_sends(true);
         let run = Run::start(opening(&fake));
-        fake.push(&started());
         run.send(vec![1]);
-        assert!(fake.wait_until(|fake| fake.attempts.load(Ordering::SeqCst) == 1));
         run.send(vec![2]);
         run.send(vec![3]);
+        std::thread::sleep(Duration::from_millis(50));
+        fake.push(&started());
+        assert!(fake.wait_until(|fake| fake.attempts.load(Ordering::SeqCst) == 1));
         fake.push_failure(Failure::KeyRefused(401));
         assert_eq!(run.result(soon()), Err(Failure::KeyRefused(401)));
         fake.hold_sends(false);

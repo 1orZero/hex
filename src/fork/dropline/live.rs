@@ -41,12 +41,22 @@ fn stream(recording: &mut Recording) {
 }
 
 impl DictationCapture {
+    /// The recording is cancelled: its streaming session ends with it.
+    pub(super) fn fork_dropline_cancel(&mut self) {
+        if let Some(recording) = &self.recording {
+            crate::fork::qwen3::live::cancel(recording.started_at.as_nanos());
+        }
+    }
+
     /// The streaming model's newest words, which `report_live_text` shows and
     /// hands to Stop phrase the way it does a local stream's.
     pub(super) fn fork_dropline_partial(
         &mut self,
     ) -> Option<crate::transcription::engine::Partial> {
-        if crate::fork::dropline::cloud() != Some(Cloud::Qwen(Model::Stream)) {
+        let wanted = crate::labs::live_text()
+            || crate::labs::stop_phrase()
+            || crate::dictation::live_text::demanded();
+        if !wanted || crate::fork::dropline::cloud() != Some(Cloud::Qwen(Model::Stream)) {
             return None;
         }
         let id = self.recording.as_ref()?.started_at.as_nanos();
@@ -145,6 +155,63 @@ mod tests {
         drop(clip);
         drop(capture);
         assert_eq!(crate::dictation::live_text::current(), None);
+        qwen3::select_for_test(false);
+        qwen3::use_model_for_test(Model::Qwen3);
+        scripted::stop();
+    }
+
+    #[test]
+    fn a_cancelled_recording_ends_its_streaming_session() {
+        use crate::fork::qwen3::{self, Model, live::scripted};
+
+        let _serial = qwen3::live::serial_for_test();
+        let started = r#"{"header":{"event":"task-started"}}"#;
+        let heard = r#"{"header":{"event":"result-generated"},"payload":{"output":{"sentence":{"sentence_id":1,"text":"qa-你好","sentence_end":false}}}}"#;
+        scripted::answer_with(&[started, heard]);
+        qwen3::select_for_test(true);
+        qwen3::use_model_for_test(Model::Stream);
+        let (engine, _commands) = TranscriptionEngine::for_test();
+        let (mut capture, mut through) = recording(1);
+        capture.begin_stream(&engine);
+        more(&mut capture, &mut through, 1);
+        let until = std::time::Instant::now() + Duration::from_secs(3);
+        while scripted::audio_bytes_sent() == 0 && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(scripted::audio_bytes_sent() > 0);
+        let id = capture.started_at().unwrap().as_nanos();
+        capture.cancel();
+        let _demand = crate::dictation::live_text::demand();
+        assert_eq!(qwen3::live::partial(id), None, "the session is gone");
+        qwen3::select_for_test(false);
+        qwen3::use_model_for_test(Model::Qwen3);
+        scripted::stop();
+    }
+
+    #[test]
+    fn the_stream_models_words_are_read_only_when_something_wants_them() {
+        use crate::fork::qwen3::{self, Model, live::scripted};
+
+        let _serial = qwen3::live::serial_for_test();
+        let started = r#"{"header":{"event":"task-started"}}"#;
+        let heard = r#"{"header":{"event":"result-generated"},"payload":{"output":{"sentence":{"sentence_id":1,"text":"qa-你好","sentence_end":false}}}}"#;
+        scripted::answer_with(&[started, heard]);
+        qwen3::select_for_test(true);
+        qwen3::use_model_for_test(Model::Stream);
+        let (engine, _commands) = TranscriptionEngine::for_test();
+        let (mut capture, mut through) = recording(1);
+        capture.begin_stream(&engine);
+        let until = std::time::Instant::now() + Duration::from_millis(600);
+        while std::time::Instant::now() < until {
+            more(&mut capture, &mut through, 1);
+            assert_eq!(capture.report_live_text(), None, "nothing asked for words");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _demand = crate::dictation::live_text::demand();
+        assert!(
+            capture.report_live_text().is_some(),
+            "the words wait to be read"
+        );
         qwen3::select_for_test(false);
         qwen3::use_model_for_test(Model::Qwen3);
         scripted::stop();
