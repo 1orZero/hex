@@ -24,6 +24,9 @@ use rune::{
 use super::controls::Paint;
 use crate::transcription::engine::Partial;
 
+#[path = "fork_live_text.rs"]
+mod fork;
+
 /// The overlay's size: room for about a dozen words on one line.
 pub(crate) const SIZE: (f32, f32) = (560.0, 44.0);
 /// The plate's height inside the overlay.
@@ -45,6 +48,8 @@ pub(crate) struct Plate {
     /// Whether the overlay is on screen. Every change happens in an overlay
     /// update, in queue order, so a queued hide cannot race a newer notice.
     shown: bool,
+    /// Fork: the words wrap onto several lines (`fork`).
+    wrap: bool,
 }
 
 impl Plate {
@@ -155,7 +160,9 @@ impl Spot {
             overlay.place(edge, margin - PAD);
             return;
         }
-        overlay.set_placement(Some(self.placement()));
+        overlay.set_placement(Some(
+            fork::placement(self).unwrap_or_else(|| self.placement()),
+        ));
     }
 }
 
@@ -207,7 +214,7 @@ pub(crate) type Place = fn() -> Spot;
 pub(crate) fn install<S: 'static>(app: &mut rune::App<S>, place: Place) {
     let spec = OverlaySpec {
         name: "Hex live text",
-        size: SIZE,
+        size: fork::overlay_size(SIZE),
         // Placed for real each time it appears.
         edge: ScreenEdge::Top,
         margin: 0.0,
@@ -227,7 +234,13 @@ pub(crate) fn install<S: 'static>(app: &mut rune::App<S>, place: Place) {
     // Hidden, it holds no GPU surface (nor, on Windows, a window), so it
     // never passes for a game to capture tools (#1308).
     .release_gpu_when_hidden();
-    let overlay = app.overlay(spec, Plate::default());
+    let overlay = app.overlay(
+        spec,
+        Plate {
+            wrap: fork::enabled(),
+            ..Plate::default()
+        },
+    );
     let _ = LIVE.set(overlay.clone());
     let _ = PLACE.set(place);
     crate::dictation::live_text::watch(move |partial| {
@@ -457,6 +470,9 @@ fn plate(p: &Paint, line: El) -> El {
 
 fn view(plate_state: &Plate, cx: &mut Cx<Plate>) -> El {
     let p = Paint::new(cx.system_dark(), cx.env().scale);
+    if plate_state.wrap {
+        return fork::view(plate_state, &p, fork::grows_down());
+    }
     let root = row()
         .key("live-text")
         .w_full()

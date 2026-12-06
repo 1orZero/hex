@@ -16,7 +16,7 @@ Dropline hooks (see "Qwen (DashScope)"), the iPhone vocabulary link (see
 "Vocabulary"), screen text (see "Screen text"), Traditional Chinese in Annotate and meetings (see
 "Traditional Chinese in Annotate and meetings"), meetings through Dropline (see "Meetings through
 Dropline"), the Output pane's switches (see "Output switches"), continued dictations in History (see
-"Continued dictations in History"), the Jev key (see "Jev key"), and the Mac bundle identity (see "Mac app"). Every hook in a file all three OSes build runs only on macOS (behind
+"Continued dictations in History"), the Jev key (see "Jev key"), wrapped live text (see "Live text wraps (macOS)"), and the Mac bundle identity (see "Mac app"). Every hook in a file all three OSes build runs only on macOS (behind
 `#[cfg(target_os = "macos")]`, or after `build.rs`'s macOS check), so Linux and Windows build upstream's
 code unchanged. The `clean_summary` cut in `src/meeting/notes.rs` and the
 `keep_across` hook in `src/meeting/transcript.rs` are upstream fixes carried before a release has
@@ -82,6 +82,7 @@ them, not features.
 | `src/rune_hud.rs` | `HudCompositor::render`: `crate::fork::jev_key::hud_dark(f.rt.env.system_dark);` before choosing the stock or Liquid Glass macOS path | The system appearance Rune reports to the HUD's overlay, so the border's look follows it frame by frame. |
 | `src/rune_hud.wgsl` | after the stock or Liquid Glass rim: `jev_border(&result, point, distance, aa, island_shape);` (1 line) | Draws the Jev border (`src/fork/jev_hud.wgsl`). With `ears.w` 0 (every other OS, and the goldens) nothing is drawn. |
 | `src/rune_ui.rs` | `poll`: `#[cfg(target_os = "macos")] let changed = changed \| fork_output::poll(ui, tx);` right before `changed \| settings::advance_capture(…)` (2 lines) | Follows the Jev key's recorder. |
+| `src/rune_ui/live_text.rs` | Five hooks into `src/rune_ui/fork_live_text.rs` (20 lines, every OS, inert off macOS because `fork::enabled()` is false there): `#[path = "fork_live_text.rs"] mod fork;` after the `use`s; `Plate.wrap: bool` as the last field; in `install`, `size: fork::overlay_size(SIZE),` and `Plate { wrap: fork::enabled(), ..Plate::default() }` in place of `Plate::default()`; in `Spot::apply`, `overlay.set_placement(Some(fork::placement(self).unwrap_or_else(\|\| self.placement())));`; in `view`, `if plate_state.wrap { return fork::view(plate_state, &p, fork::grows_down()); }` right after `let p = Paint::new(…);` | The live text plate wraps onto up to 6 lines and grows away from the HUD. When a release merge conflicts in `view`, `install`, or `Spot::apply`, keep upstream's version and add these five hooks back. |
 | `scripts/file-size-exceptions.txt`, `scripts/folder-shape-exceptions.txt` | File ceilings for `src/meeting.rs` and `src/meeting/transcript.rs`; retained folder entry `src/rune_ui 62`. | Set the file ceilings to the counts from `python3 scripts/code-shape.py --check`. v3.6.0 no longer checks folder size. |
 | `scripts/build-app.sh` | Cargo `env_args` and `SCRAWL_HELPER_PLIST` assignment | Forwards the fork build ID and accepts a helper plist override. Without them, upstream packaging is unchanged. |
 | `src/control/cli/launch.rs` | `open_arguments` | A loose fork CLI opens the installed app by its fork ID. A bundled CLI still opens its own bundle, and a test CLI still falls back to the test ID. |
@@ -117,6 +118,8 @@ anomalyco/hex#1734, so the fork no longer carries it in `crates/capture/build.rs
   `docs/design/mac-qwen-settings.pen`, `docs/design/mac-qwen-settings/`, and
   `docs/plans/mac-qwen-settings.md`: the Qwen models and their settings in the Mac app, their designs, and
   their plans.
+- `src/rune_ui/fork_live_text.rs`, `docs/design/mac-live-text-wrap.pen`, `docs/design/mac-live-text-wrap/`, and
+  `docs/plans/mac-live-text-wrap.md`: the wrapped live text plate on the Mac, its design, and its plan.
 - `ios/HEXShared/Fork/`, `ios/HEXMobile/Fork/`, and `ios/HEXMobileTests/ForkDropline*Tests.swift`: the same
   provider in the iPhone app.
 - `ios/HEXMobile/Fork/VocabularyLink.swift` and `ios/HEXMobileTests/Fork/VocabularyLinkTests.swift`: the
@@ -622,6 +625,22 @@ so a sentence spoken in two holds of the shortcut became two entries. On the Mac
 - With Labs › Dictation stats on, the day's rollup gets the new words and audio without counting another
   dictation.
 - Paste Last still pastes the newest dictation's own text, as upstream does.
+
+## Live text wraps (macOS)
+
+Upstream's live text plate (Labs › Live text) shows one line and cuts the start of a long dictation to
+"…". On the Mac the plate wraps instead (`src/rune_ui/fork_live_text.rs`, hooked from `live_text.rs`):
+
+- The words are one paragraph of up to 6 lines. The stable words use the text color and the tentative
+  words, still being recognized, the faint one. Past 6 lines the oldest lines are cut off at the top, so
+  the newest words stay at the bottom and "…" never shows. Qwen-Audio 3.1 streaming and the local models
+  take the same path.
+- The plate is 32 pt tall for one line, as upstream's, and grows by 20 pt a line up to 132 pt. The overlay
+  is 560 × 144 pt. The plate starts at the HUD and grows away from it: down when the HUD is at the top of
+  the screen (`Spot::Global { below: true }`, or `Spot::Edge` at the top), up when it is at the bottom.
+- Failure notices and the cancel confirmation stay on one line beside the HUD.
+- There is no setting: Labs › Live text on means wrapped. Windows and Linux keep upstream's one line.
+- No golden scene draws the plate, so the goldens are unchanged.
 
 ## Daily pipeline
 
