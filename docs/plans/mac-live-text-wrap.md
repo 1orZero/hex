@@ -101,6 +101,7 @@ use crate::rune_ui::controls::Paint;
   - `Spot::Global { x, y, below }` → `OverlayPlacement::Rect { x: x - WIDTH / 2.0, y: if below { y - PAD } else { y - SIZE.1 + PAD }, width: WIDTH, height: SIZE.1 }`；`grows_down = below`。
   - `placement` 與 `view` 都在 App 執行緒上執行，且 `apply` 一定在同一次 overlay update 中、`show` 之前呼叫，因此下一次繪製讀到的方向即為這次放置的方向。
 - `pub(super) fn paragraph(stable: &str, tentative: &str) -> (String, usize)`：回傳 `(段落文字, tentative 起點的 byte 位置)`。以 `crate::transcription::cjk_spacing::join_pieces([stable, tentative])` 串接（中文之間不加空格，拉丁字之間補一個空格；Qwen 的 `tentative` 沒有開頭空格，本機模型有，兩者結果一致）。tentative 起點 = `段落長度 − tentative.trim().len()`；`tentative` 為空白時等於段落長度。
+  實作時依 PR 審查修正：函式多一個 `sentences: bool`。選用 Qwen-Audio 3.1 串流時（macOS，`fork::dropline::cloud()`）為 `true`，用 `join_pieces` 串接；本機模型的 `tentative` 是解碼文字的延續（詞中、標點前沒有空格），為 `false`，直接接在 `stable` 之後。`tentative` 起點的算法不變。
 - `pub(super) fn view(state: &Plate, p: &Paint, down: bool) -> El`：
   1. 外層：`col().key("live-text").w_full().h_full().items_center().px(4.0).py(PAD).hover_motion_within(Anim::INSTANT, Anim::INSTANT)`；`!down` 時再加 `.justify_end()`。
   2. `state.failure` 有值時：沿用 upstream 的一行寫法，將 `text(failure).key("failure").truncate().font(p.k.ty.ui).color(p.danger())` 放入 `super::plate(p, line)` 後回傳。
@@ -150,7 +151,7 @@ upstream 的 live_text 測試不更動，全部照常通過。
 2. 改用 Qwen-Audio 3.1 串流說同樣的話：行為相同；已結束的句子是一般色，正在說的句子是淡色。
 3. 短句仍維持一行膠囊，位置與目前相同。
 4. 觸發一則失敗通知：一行、緊貼 HUD。
-5. `git diff origin/stable --stat` 顯示的 upstream 檔案只有 `src/rune_ui/live_text.rs`（約 10 行），其餘皆為 `src/rune_ui/fork_live_text.rs` 與 `FORK.md`。
+5. `git diff origin/stable --stat` 顯示的 upstream 程式檔案只有 `src/rune_ui/live_text.rs`（約 10 行），其餘程式與文件皆為 fork 專屬：`src/rune_ui/fork_live_text.rs`、`FORK.md`，以及本功能的計畫與設計檔（`docs/plans/`、`docs/design/`）。
 6. `scripts/check` 全部通過；snapshot 圖檔與設計稿一致。
 
 ## 9. 指令
