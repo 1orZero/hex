@@ -107,6 +107,7 @@ fn main() {
     println!("cargo:rustc-link-lib=framework=EventKit");
     compile_swift_bridge("fork/screen_text", "HEXForkScreenTextBridge", &[], None);
     println!("cargo:rustc-link-lib=framework=Vision");
+    compile_swift_bridge("fork/dashscope_socket", "HEXForkDashScope", &[], None);
     compile_permission_guide();
     println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
     for runtime in ["swift-5.5/macosx", "swift/macosx"] {

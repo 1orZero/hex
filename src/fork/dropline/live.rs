@@ -1,13 +1,47 @@
-//! With a cloud service (Dropline or Qwen3-ASR-Flash) selected, macOS hotkey
-//! dictation opens no local stream, shows no live text, and sends no live
-//! transcription requests. The service transcribes the full recording after
-//! capture ends.
+//! With a cloud service selected, macOS hotkey dictation opens no local
+//! stream and sends no live transcription requests; the service transcribes
+//! the recording after capture ends. With Qwen-Audio 3.1 streaming selected,
+//! the recording's audio goes to `qwen3::live` as it is made, and its text
+//! shows when Labs › Live text is on.
 
-use super::DictationCapture;
+use rubato::{Fft, Resampler};
+
+use super::{DictationCapture, Recording};
+use crate::fork::dropline::Cloud;
+use crate::fork::qwen3::Model;
 
 impl DictationCapture {
     pub(super) fn fork_dropline_live(&mut self) -> bool {
-        crate::fork::dropline::cloud_selected()
+        let Some(cloud) = crate::fork::dropline::cloud() else {
+            return false;
+        };
+        if cloud == Cloud::Qwen(Model::Stream)
+            && let Some(recording) = &mut self.recording
+        {
+            stream(recording);
+        }
+        true
+    }
+}
+
+/// Hands the streaming model the recording's audio it has not heard, the way
+/// `Recording::feed_stream` hands a local stream its audio, and shows its words.
+fn stream(recording: &mut Recording) {
+    let delay = recording.resampler.as_ref().map_or(0, Fft::output_delay);
+    let recorded = &recording.samples[delay.min(recording.samples.len())..];
+    let available = recording
+        .feed_limit
+        .map_or(recorded.len(), |limit| limit.min(recorded.len()));
+    let shows = crate::labs::live_text() || crate::dictation::live_text::board_demanded();
+    if let Some(partial) = crate::fork::qwen3::live::feed(
+        recording.started_at.as_nanos(),
+        &recorded[..available],
+        shows,
+    ) {
+        recording
+            .live_text
+            .get_or_insert_with(crate::dictation::live_text::Publisher::new)
+            .show(&partial);
     }
 }
 
@@ -51,6 +85,51 @@ mod tests {
                 )
             })
             .count()
+    }
+
+    #[test]
+    fn while_the_stream_model_is_selected_the_capture_feeds_it_and_shows_its_words() {
+        use crate::fork::qwen3::{self, Model, live::scripted};
+        use crate::transcription::engine::Partial;
+
+        let _serial = qwen3::live::serial_for_test();
+        let started = r#"{"header":{"event":"task-started"}}"#;
+        let heard = r#"{"header":{"event":"result-generated"},"payload":{"output":{"sentence":{"sentence_id":1,"text":"qa-软件","sentence_end":false}}}}"#;
+        scripted::answer_with(&[started, heard]);
+        qwen3::select_for_test(true);
+        qwen3::use_model_for_test(Model::Stream);
+        let _demand = crate::dictation::live_text::demand();
+        let (engine, commands) = TranscriptionEngine::for_test();
+        let (mut capture, mut through) = recording(1);
+        let until = std::time::Instant::now() + Duration::from_secs(3);
+        while crate::dictation::live_text::current().is_none() && std::time::Instant::now() < until
+        {
+            capture.begin_stream(&engine);
+            more(&mut capture, &mut through, 1);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            crate::dictation::live_text::current(),
+            Some(Partial {
+                stable: String::new(),
+                tentative: "qa-軟件".into(),
+            })
+        );
+        assert_eq!(
+            engine_work(&commands),
+            0,
+            "no local model ran while it recorded"
+        );
+        assert!(scripted::audio_bytes_sent() > 0);
+        let Finish::Transcribe(clip) = capture.finish(through) else {
+            panic!("expected a clip");
+        };
+        drop(clip);
+        drop(capture);
+        assert_eq!(crate::dictation::live_text::current(), None);
+        qwen3::select_for_test(false);
+        qwen3::use_model_for_test(Model::Qwen3);
+        scripted::stop();
     }
 
     #[test]

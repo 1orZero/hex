@@ -1,34 +1,82 @@
-//! Qwen3-ASR-Flash (DashScope) as a cloud dictation service (macOS).
-//!
-//! When the service is selected, a finished dictation's clip is shortened at
-//! its long pauses, encoded as Ogg Opus, and sent once to DashScope's
-//! OpenAI-compatible endpoint; the text it returns replaces the local
-//! model's. [`crate::fork::dropline`] routes the clip here (`job` and `wait`)
-//! and keeps one failure path for both services: the local model transcribes
-//! the clip only after DashScope fails, and General shows why.
+//! DashScope's (阿里雲百煉) three Qwen models as one cloud dictation service
+//! (macOS): they share one host and one key. The streaming model hears the
+//! recording while it is made; the other two get the whole recording after
+//! it ends. When the service is selected, [`crate::fork::dropline`] routes the
+//! clip here (`job` and `wait`) and keeps one failure path for every cloud
+//! service: the local model transcribes the clip only after DashScope fails,
+//! and General shows why.
 
+mod batch;
+pub(crate) mod live;
+#[cfg(test)]
+mod live_env;
 mod request;
+mod run;
+mod socket;
 mod store;
+mod stream;
 
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::fork::dropline::{self, Fallback, client, keychain};
 
-/// The service's name, as the picker, General, and History show it.
-pub const NAME: &str = "Qwen3-ASR-Flash";
+/// The service's name in the picker's provider row and its form.
+pub const PROVIDER_NAME: &str = "Qwen（阿里雲百煉）";
 pub const DEFAULT_HOST: &str = "dashscope.aliyuncs.com";
 const KEYCHAIN_SERVICE: &str = "anomaly.hex.fork.dashscope";
-/// The model takes 5 minutes of audio; a clip stops short of that at 298 s.
+/// The batch models take 5 minutes of audio; a clip stops short of that at 298 s.
 const MAX_KEPT_SECONDS: usize = 298;
 /// The whole wait for one dictation, the one retry included.
 const DICTATE_BUDGET: Duration = Duration::from_secs(25);
 
-/// The saved service: its host and whether dictation uses it.
+/// Which DashScope model transcribes a dictation, in the picker's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Model {
+    Stream,
+    Batch,
+    Qwen3,
+}
+
+impl Model {
+    pub const ALL: [Model; 3] = [Model::Stream, Model::Batch, Model::Qwen3];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Stream => "qwen-audio-3.1-asr-flash-message",
+            Self::Batch => "qwen-audio-3.1-asr-flash",
+            Self::Qwen3 => "qwen3-asr-flash",
+        }
+    }
+
+    /// The name the picker, General, and History show.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Stream => "Qwen-Audio 3.1 串流",
+            Self::Batch => "Qwen-Audio 3.1 非即時",
+            Self::Qwen3 => "Qwen3-ASR-Flash",
+        }
+    }
+
+    pub(crate) fn log_name(self) -> &'static str {
+        match self {
+            Self::Stream => "dashscope-stream",
+            Self::Batch => "dashscope-batch",
+            Self::Qwen3 => "dashscope-qwen3",
+        }
+    }
+
+    fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|model| model.id() == id)
+    }
+}
+
+/// The saved service: its host, the model dictation uses, and whether it does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Provider {
     pub host: String,
     pub selected: bool,
+    pub model: Model,
 }
 
 struct State {
@@ -58,7 +106,7 @@ pub fn provider() -> Option<Provider> {
     state().provider.clone()
 }
 
-/// Whether dictation goes to Qwen3-ASR-Flash. Tests never read the saved
+/// Whether dictation goes to a Qwen model. Tests never read the saved
 /// provider: each test thread starts unselected ([`select_for_test`]).
 pub fn selected() -> bool {
     #[cfg(test)]
@@ -73,6 +121,25 @@ pub fn selected() -> bool {
 #[cfg(test)]
 thread_local! {
     static SELECTED_FOR_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static MODEL_FOR_TEST: std::cell::Cell<Model> = const { std::cell::Cell::new(Model::Qwen3) };
+}
+
+/// The model dictation uses; Qwen3-ASR-Flash while nothing is saved. Tests
+/// never read the saved provider ([`use_model_for_test`]).
+pub fn model() -> Model {
+    #[cfg(test)]
+    return MODEL_FOR_TEST.with(std::cell::Cell::get);
+    #[cfg(not(test))]
+    state()
+        .provider
+        .as_ref()
+        .map_or(Model::Qwen3, |provider| provider.model)
+}
+
+/// Makes [`model`] answer `model` on this test thread.
+#[cfg(test)]
+pub(crate) fn use_model_for_test(model: Model) {
+    MODEL_FOR_TEST.with(|cell| cell.set(model));
 }
 
 /// Makes [`selected`] answer `selected` on this test thread.
@@ -89,21 +156,36 @@ pub(crate) fn set_fallback(fallback: Option<Fallback>) {
     state().fallback = fallback;
 }
 
-/// Uses Qwen3-ASR-Flash for dictation, or stops using it. Using it stops
-/// Dropline: one dictation goes to one cloud service. When Qwen3-ASR-Flash
-/// cannot be selected after Dropline was stopped, Dropline is selected again.
+/// Uses the saved model for dictation, or stops using Qwen. Using it stops
+/// Dropline: one dictation goes to one cloud service. When Qwen cannot be
+/// selected after Dropline was stopped, Dropline is selected again.
 pub fn select(selected: bool) -> Result<(), String> {
     if !selected {
         return set_selected(false);
     }
-    if provider().is_none() {
-        return Err("沒有設定 Qwen3-ASR-Flash".into());
+    let Some(provider) = provider() else {
+        return Err("沒有設定 Qwen".into());
+    };
+    select_model(provider.model)
+}
+
+/// Uses `model` for dictation, with the same exclusion as [`select`].
+pub fn select_model(model: Model) -> Result<(), String> {
+    let Some(provider) = provider() else {
+        return Err("沒有設定 Qwen".into());
+    };
+    if provider.selected && provider.model == model {
+        return Ok(());
     }
     let dropline_was_selected = dropline::selected();
     if dropline_was_selected {
         dropline::select(false)?;
     }
-    let result = set_selected(true);
+    let result = save_provider(Provider {
+        model,
+        selected: true,
+        ..provider
+    });
     if result.is_err()
         && dropline_was_selected
         && let Err(error) = dropline::select(true)
@@ -114,28 +196,34 @@ pub fn select(selected: bool) -> Result<(), String> {
 }
 
 fn set_selected(selected: bool) -> Result<(), String> {
-    let mut state = state();
-    let Some(provider) = state.provider.as_mut() else {
-        return Err("沒有設定 Qwen3-ASR-Flash".into());
+    let Some(provider) = provider() else {
+        return Err("沒有設定 Qwen".into());
     };
     if provider.selected == selected {
         return Ok(());
     }
-    let saved = Provider {
+    save_provider(Provider {
         selected,
-        ..provider.clone()
-    };
+        ..provider
+    })
+}
+
+fn save_provider(saved: Provider) -> Result<(), String> {
+    let mut state = state();
+    if state.provider.is_none() {
+        return Err("沒有設定 Qwen".into());
+    }
     store::save(&saved).map_err(|error| format!("無法儲存設定：{error}"))?;
-    provider.selected = selected;
+    state.provider = Some(saved);
     Ok(())
 }
 
-/// Dropline or a local model was chosen: dictation stops using Qwen3-ASR-Flash.
+/// Dropline or a local model was chosen: dictation stops using Qwen.
 pub fn deselect() {
     if selected()
         && let Err(error) = select(false)
     {
-        tracing::warn!(%error, "could not stop using Qwen3-ASR-Flash");
+        tracing::warn!(%error, "could not stop using Qwen");
     }
 }
 
@@ -156,9 +244,14 @@ pub fn save(host: &str, key: &str) -> Result<(), String> {
     let previous = keychain::read(KEYCHAIN_SERVICE, &account)
         .map_err(|error| format!("讀不到鑰匙圈的金鑰：{error}"))?;
     keychain::write(KEYCHAIN_SERVICE, &account, key)?;
+    let (selected, model) = state()
+        .provider
+        .as_ref()
+        .map_or((false, Model::Qwen3), |p| (p.selected, p.model));
     let provider = Provider {
         host,
-        selected: state().provider.as_ref().is_some_and(|p| p.selected),
+        selected,
+        model,
     };
     if let Err(error) = store::save(&provider) {
         let restored = match &previous {
@@ -166,7 +259,7 @@ pub fn save(host: &str, key: &str) -> Result<(), String> {
             None => keychain::delete(KEYCHAIN_SERVICE, &account),
         };
         if let Err(restore) = restored {
-            tracing::warn!(%restore, "could not restore the Qwen3-ASR-Flash key");
+            tracing::warn!(%restore, "could not restore the Qwen key");
         }
         return Err(format!("無法儲存設定：{error}"));
     }
@@ -189,11 +282,23 @@ pub fn delete() -> Result<(), String> {
     Ok(())
 }
 
-/// The text of one dictation's clip (16 kHz mono) from DashScope.
+/// The text of one dictation's clip (16 kHz mono) from DashScope's `model`.
+/// `submitted` names the dictation to the streaming model's session.
 pub(crate) fn transcribe(
+    model: Model,
     samples: &[f32],
     vocabulary: &[String],
+    submitted: Instant,
 ) -> Result<String, request::Failure> {
+    let deadline = Instant::now() + DICTATE_BUDGET;
+    match model {
+        Model::Qwen3 => transcribe_qwen3(samples, vocabulary),
+        Model::Batch => batch::transcribe(samples, vocabulary, deadline),
+        Model::Stream => live::final_text(samples, vocabulary, submitted, deadline),
+    }
+}
+
+fn transcribe_qwen3(samples: &[f32], vocabulary: &[String]) -> Result<String, request::Failure> {
     let (host, key) = credentials()?;
     let kept = dropline::audio::shorten_pauses(samples);
     if kept.len() > MAX_KEPT_SECONDS * 16_000 {
@@ -215,7 +320,7 @@ pub(crate) fn transcribe(
 
 /// The saved host and key. The Keychain is read without holding the state,
 /// which the audio loop reads on every chunk through [`selected`].
-fn credentials() -> Result<(String, String), request::Failure> {
+pub(crate) fn credentials() -> Result<(String, String), request::Failure> {
     let (host, key) = {
         let state = state();
         let host = state
