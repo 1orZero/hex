@@ -261,6 +261,10 @@ with the key and stores nothing when that fails. Only `dashscope.aliyuncs.com` a
   its failure is the answer. `hex dictation start` takes the hotkey's capture path, so it streams and hands off like a hotkey
   recording; only a local API (`POST /dictations`) recording never streams (`begin_stream` runs for hotkey
   captures only) and is sent whole.
+  Known limitation: only `DictationCapture::cancel` ends a session. The Labs path that keeps a shortcut-cancelled
+  recording's words (`CancelSpoken` in `src/dictation/audio.rs`) finishes the recording instead, so its
+  session lingers until the next recording or 15 s idle; a local API clip that begins with the very same
+  16,000 samples within 5 s would then be handed to it. Real microphone audio never repeats exactly.
 - Both new models send the vocabulary as `parameters.vocabulary` (each word at weight 5, at most 2,000
   words of at most 64 characters); results are converted to Traditional Chinese like Dropline's.
 - Limits: batch and Qwen3 clips stop at 298 s after pause shortening (and Qwen3 at 10 MiB of Data URI);
