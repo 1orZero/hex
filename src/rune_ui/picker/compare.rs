@@ -386,8 +386,8 @@ mod tests {
             )),
             [
                 TranscriptionModelId::Qwen3Asr06B,
-                TranscriptionModelId::SenseVoiceSmall,
                 TranscriptionModelId::Qwen3Asr17B,
+                TranscriptionModelId::WhisperLargeV3Turbo,
             ]
         );
     }
