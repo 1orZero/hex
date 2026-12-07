@@ -84,6 +84,11 @@ final class KeyboardParakeet {
         }
         if ForkDroplineSettings().isSelected { return }
         if ForkDashScopeSettings().isSelected { return }
+        // Never load Parakeet alongside the Labs 14-language model inside the keyboard extension.
+        if KeyboardCohereNano.wantsTakeover() {
+            releaseForOtherModel()
+            return
+        }
         // No model for this keyboard (`KeyboardParakeetPlan`): Hex reads the same plan and says
         // why itself (a limit under 131 MB, another language, nothing downloaded).
         guard let choice = Self.choice() else { return }
@@ -297,6 +302,20 @@ final class KeyboardParakeet {
         }
     }
 
+    /// Unloads Parakeet when another in-keyboard speech model takes over.
+    func releaseForOtherModel() {
+        if let inFlight = loadTask {
+            loadTask = nil
+            inFlight.cancel()
+        }
+        guard loaded != nil else { return }
+        if isTranscribing {
+            releasesAfterTranscription = true
+        } else {
+            release(reason: "14-language model active")
+        }
+    }
+
     private func release(reason: String) {
         guard let current = loaded else { return }
         loaded = nil
@@ -449,7 +468,7 @@ final class KeyboardParakeet {
 }
 
 /// The highest footprint while a transcription runs, sampled every 20 ms.
-private nonisolated final class FootprintPeak: @unchecked Sendable {
+nonisolated final class FootprintPeak: @unchecked Sendable {
     private let lock = NSLock()
     private var peak = 0
     private var timer: DispatchSourceTimer?
@@ -487,6 +506,11 @@ enum KeyboardTranscription {
     static func transcribe(_ url: URL, hints: [String], audioSeconds: Double) async throws -> (String, SpeechLanguage, String) {
         if let qwen = try await ForkKeyboardDashScope.transcribe(url, hints: hints) { noteLanguage(qwen.1); return qwen }
         if let dropline = try await ForkKeyboardDropline.transcribe(url, hints: hints) { return dropline }
+        if CohereNanoSettings().isEnabled,
+           let cohere = await KeyboardCohereNano.shared.transcribe(url, audioSeconds: audioSeconds) {
+            noteLanguage(cohere.language)
+            return (cohere.text, cohere.language, cohere.engine)
+        }
         if let parakeet = await KeyboardParakeet.shared.transcribe(url, audioSeconds: audioSeconds) {
             noteLanguage(parakeet.language)
             return (parakeet.text, parakeet.language, parakeet.engine)
