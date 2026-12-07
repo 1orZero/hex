@@ -71,13 +71,20 @@ ios_sync() {
     log "ERROR origin/$ios_branch contains no App Store tag to merge from"
     return "$EXIT_SETUP"
   fi
+  # Since ios-beta-appstore-1.0.6 an App Store tag is a dev commit, so a tag that descends from
+  # $base shares real history with the branch, and git's own merge base is the right one. Taking
+  # $base instead would count every dev change the branch merged since (a beta tag, say) as the
+  # fork's own and conflict on it.
+  if git_repo merge-base --is-ancestor "$base^{commit}" "$tag^{commit}"; then
+    base=$(git_repo merge-base "$head" "$tag^{commit}") || return "$EXIT_SETUP"
+  fi
   ios_merged_tag=$tag
   ios_upstream_commits=$(git_repo rev-list --count --no-merges "$base..$tag")
   log "Merging $tag ($ios_upstream_commits upstream commits since $base) into origin/$ios_branch $(short "$head")"
-  # The merge is taken against $base, the tag the branch last merged. git's own merge base would
-  # be the last dev commit both tags share, and an App Store tag is a release tree beside dev
-  # whose changes dev later makes its own way, so they would conflict on files the fork never
-  # touched. Here the fork's changes (head against base, as one commit) are applied to the tag.
+  # The merge is taken against $base, the tag the branch last merged unless the new tag descends from
+  # it. Before 1.0.6 an App Store tag was a release tree beside dev whose changes dev later makes its
+  # own way, so git's merge base (the last dev commit both tags share) would conflict on files the
+  # fork never touched. Here the fork's changes (head against base, as one commit) are applied to the tag.
   fork=$(git_repo commit-tree "$head^{tree}" -p "$base^{commit}" -m "Fork changes on $ios_branch at $head") || return "$EXIT_SETUP"
   if ! git_ios checkout --quiet --detach --force "$tag^{commit}" || ! git_ios clean -fdq; then
     log "ERROR could not check out $tag in $ios_src"
