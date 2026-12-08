@@ -6,11 +6,10 @@
 //! held Option plus J never discards the capture. The listener tells this
 //! module what records ([`follow`]); the clip's submission keeps the choice
 //! for its job ([`submitted`]), and processing applies it ([`profiles`]).
-//! The HUD draws a border while the dictation runs Jev ([`hud_border`]).
+//! The HUD draws its waveform red while the dictation runs Jev ([`hud_wave`]).
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
@@ -280,7 +279,7 @@ impl State {
         self.choices.remove(index).map(|(_, on)| on)
     }
 
-    fn border(&self) -> bool {
+    fn red_wave(&self) -> bool {
         self.on && self.resolved.is_some()
     }
 }
@@ -367,7 +366,7 @@ pub fn submitted(at: Instant) {
     state().submitted(at);
 }
 
-/// The recording was cancelled or discarded: nothing runs, no border.
+/// The recording was cancelled or discarded: nothing runs, no red wave.
 pub fn cancelled() {
     state().cancelled();
 }
@@ -385,28 +384,10 @@ pub fn profiles(profiles: Profiles, submitted: Instant) -> Profiles {
     }
 }
 
-/// The system appearance the HUD last drew in, as Rune reports it to the
-/// overlay: dark until the first frame says otherwise.
-static HUD_DARK: AtomicBool = AtomicBool::new(true);
-
-/// Follows the appearance each HUD frame draws in, so the border's look
-/// changes with the next frame when the appearance does.
-pub fn hud_dark(dark: bool) {
-    HUD_DARK.store(dark, Ordering::Relaxed);
-}
-
-/// The HUD's border for `src/fork/jev_hud.wgsl`, shown while the dictation it
-/// shows runs Jev: 0 none, 1 the dark appearance's, 2 the light one's.
-pub fn hud_border() -> f32 {
-    border_look(state().border(), HUD_DARK.load(Ordering::Relaxed))
-}
-
-fn border_look(border: bool, dark: bool) -> f32 {
-    match (border, dark) {
-        (false, _) => 0.0,
-        (true, true) => 1.0,
-        (true, false) => 2.0,
-    }
+/// The HUD's wave strength for `src/fork/jev_hud.wgsl`: 1 while the dictation
+/// it shows runs Jev, else 0.
+pub fn hud_wave() -> f32 {
+    if state().red_wave() { 1.0 } else { 0.0 }
 }
 
 #[cfg(test)]
