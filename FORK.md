@@ -592,8 +592,8 @@ dictation only (`src/fork/jev_key.rs`), as Derek Voice Local's 整理模型 key 
   red wave shows. Each dictation reads the key, the registration, and Global's steps on a thread of its
   own, so the listener never waits on a file.
 - While the dictation runs Jev, the HUD draws its waveform red `#FF453A` (macOS's dark system red;
-  `src/fork/jev_hud.wgsl`) instead of the pearl white, from the start of the recording through
-  processing, until the next capture starts or this one is cancelled. The plate is dark in either
+  `src/fork/jev_hud.wgsl`) instead of the pearl white (recording) or agent blue (processing), from the
+  start of the recording through processing, until the next capture starts or this one is cancelled. The plate is dark in either
   appearance, so the red is the same in both. It covers the Dot scope's dots and the glow behind them,
   in the plate and in the notch island; a failed capture keeps its coral, and the plate, Live text, Labs'
   notch indicator (the ears), the classic indicator, and a field drawn in another surface keep their
