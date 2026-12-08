@@ -75,13 +75,12 @@ them, not features.
 | `src/history.rs` | `#[cfg(target_os = "macos")] #[path = "fork/history_continued.rs"] pub(crate) mod fork_continued;` at the end of the file (4 lines) | The module sits in `src/fork/` but is `history`'s child, so it changes the store's entries, recordings, and rollup the way `record` does. |
 | `src/suppression.rs` | `event_callback`: `if crate::fork::jev_key::take(input) { return ptr::null_mut(); }` right before `send_input` (3 lines); `physical_event_callback`: `if crate::fork::jev_key::claims(code, flags) { return event; }` right before the `is_chord_evidence` check (3 lines) | The session tap keeps the Jev key's press, repeats, and release from the app in front and from the shortcut machines; the HID tap sends no chord evidence for it. Either would discard a held Option dictation. |
 | `src/recognition.rs` | `fork_jev_key::follow(&hotkeys, programmatic.is_some());` right after `input_monitor.set_tap_policy(…)`; `#[path = "fork/jev_key/listener.rs"] mod fork_jev_key;` at the end of the file (4 lines) | After each listener pass, tells `fork::jev_key` what records. The module sits in `src/fork/jev_key/` but is `recognition`'s child, so it reads the shortcut machines. |
-| `src/recognition/capture_actions.rs` | `handle_hotkey_action`, `Discard`/`Cancel`/`CancelShortcut`: `crate::fork::jev_key::cancelled();` after `context.cancel();` (1 line) | A cancelled dictation keeps no Jev choice and no border. |
+| `src/recognition/capture_actions.rs` | `handle_hotkey_action`, `Discard`/`Cancel`/`CancelShortcut`: `crate::fork::jev_key::cancelled();` after `context.cancel();` (1 line) | A cancelled dictation keeps no Jev choice and no red wave. |
 | `src/parakeet.rs` | `crate::fork::jev_key::submitted(submitted_at);` after `fork::dropline::job(…)` in the submit path; `process_job_text`: `let profiles = crate::fork::jev_key::profiles(profiles(), job.timings.total_started);` in place of `let profiles = profiles();` (2 lines) | The clip's submission keeps its dictation's choice under `submitted_at`, and processing applies it to that job's profiles. |
 | `src/dictation/processor.rs` | `#[cfg(target_os = "macos")] #[path = "../fork/jev_key/profiles.rs"] mod fork_jev_key;` at the end of the file (4 lines) | `processor`'s child, so it puts `jev` into or takes it out of the profiles' steps. |
-| `src/rune_hud.rs` | `DotUniforms`: upstream's `ears: [pose.done, pose.fail, pose.shift - pill_dx, 0.0],` gets `#[cfg(not(target_os = "macos"))]`, and a macOS `ears` passes `crate::fork::jev_key::hud_border()` as `ears.w` (8 lines) | The HUD's border strength; `ears.w` was unused. |
-| `src/rune_hud/painter.rs` | `Painter::pipeline`: append `../fork/jev_hud.wgsl` to `../rune_hud.wgsl` (4 lines, every OS) | Appends the fork's `jev_border` to the HUD shader. Every OS compiles it, because `rune_hud.wgsl` calls it; with `ears.w` 0 it draws nothing. |
-| `src/rune_hud.rs` | `HudCompositor::render`: `crate::fork::jev_key::hud_dark(f.rt.env.system_dark);` before choosing the stock or Liquid Glass macOS path | The system appearance Rune reports to the HUD's overlay, so the border's look follows it frame by frame. |
-| `src/rune_hud.wgsl` | after the stock or Liquid Glass rim: `jev_border(&result, point, distance, aa, island_shape);` (1 line) | Draws the Jev border (`src/fork/jev_hud.wgsl`). With `ears.w` 0 (every other OS, and the goldens) nothing is drawn. |
+| `src/rune_hud.rs` | `DotUniforms`: upstream's `ears: [pose.done, pose.fail, pose.shift - pill_dx, 0.0],` gets `#[cfg(not(target_os = "macos"))]`, and a macOS `ears` passes `crate::fork::jev_key::hud_wave()` as `ears.w` (8 lines) | The HUD's wave strength; `ears.w` was unused. |
+| `src/rune_hud/painter.rs` | `Painter::pipeline`: append `../fork/jev_hud.wgsl` to `../rune_hud.wgsl` (4 lines, every OS) | Appends the fork's `jev_wave` to the HUD shader. Every OS compiles it, because `rune_hud.wgsl` calls it; with `ears.w` 0 it returns the colour unchanged. |
+| `src/rune_hud.wgsl` | `dot_scope_fragment`: the dots' colour and the glow behind them go through `jev_wave(…)` (2 lines, each wrapping an existing expression) | Draws the wave red while Jev is on (`src/fork/jev_hud.wgsl`). With `ears.w` 0 (every other OS, and the goldens) the colour is unchanged. |
 | `src/rune_ui.rs` | `poll`: `#[cfg(target_os = "macos")] let changed = changed \| fork_output::poll(ui, tx);` right before `changed \| settings::advance_capture(…)` (2 lines) | Follows the Jev key's recorder. |
 | `src/rune_ui/live_text.rs` | Five hooks into `src/rune_ui/fork_live_text.rs` (19 lines added, 3 changed, every OS, inert off macOS because `fork::enabled()` is false there): `#[path = "fork_live_text.rs"] mod fork;` after the `use`s; `Plate.wrap: bool` as the last field; in `install`, `size: fork::overlay_size(SIZE),` and `Plate { wrap: fork::enabled(), ..Plate::default() }` in place of `Plate::default()`; in `Spot::apply`, `overlay.set_placement(Some(fork::placement(self).unwrap_or_else(\|\| self.placement())));`; in `view`, `if plate_state.wrap { return fork::view(plate_state, &p, fork::grows_down()); }` right after `let p = Paint::new(…);` | The live text plate wraps onto up to 6 lines and grows away from the HUD. When a release merge conflicts in `view`, `install`, or `Spot::apply`, keep upstream's version and add these five hooks back. |
 | `scripts/file-size-exceptions.txt`, `scripts/folder-shape-exceptions.txt` | File ceilings for `src/capture_host.rs` and `src/dictation.rs` (the fork's lines on top of upstream's); retained folder entry `src/rune_ui 62`. | Set the file ceilings to the counts from `python3 scripts/code-shape.py --check`. v3.6.0 no longer checks folder size. |
@@ -138,7 +137,7 @@ anomalyco/hex#1734, so the fork no longer carries it in `crates/capture/build.rs
 - `src/rune_ui/fork_output.rs`: the Output switches (see "Output switches").
 - `src/fork/jev.rs`: where `jev` goes in a mode's steps, shared by 使用 Jev and the Jev key.
 - `src/fork/jev_key.rs`, `src/fork/jev_key/`, `src/fork/jev_hud.wgsl`, and `src/rune_ui/fork_output/jev_key.rs`: the Jev key
-  and its HUD border (see "Jev key").
+  and its red HUD wave (see "Jev key").
 - `src/fork/history_continued.rs`: continued dictations in History (see "Continued dictations in History").
 - `src/fork/traditional.rs`, `src/fork/annotate.rs`, and `src/meeting/fork_tests.rs`: Traditional Chinese in
   Annotate and meetings.
@@ -590,17 +589,15 @@ dictation only (`src/fork/jev_key.rs`), as Derek Voice Local's 整理模型 key 
   dictation the key matches with the shortcut's modifiers held (⌥J while holding Option) or alone.
   Dictate without processing and programmatic dictations don't take the key.
 - `hex.config.ts` must register `jev` (`personal-commands.json`): otherwise the key does nothing and no
-  border shows. Each dictation reads the key, the registration, and Global's steps on a thread of its
+  red wave shows. Each dictation reads the key, the registration, and Global's steps on a thread of its
   own, so the listener never waits on a file.
-- While the dictation runs Jev, the HUD draws a border just inside its plate with a soft glow outside it
-  (`src/fork/jev_hud.wgsl`), from the start of the recording through processing, until the next capture
-  starts or this one is cancelled. It follows the system appearance Rune reports to the HUD's overlay,
-  frame by frame. Dark draws a white 1.5 pt ring at 90% with a white 30% glow fading over about 12 pt
-  (σ 4 pt). On a light window a white glow can't be seen, so light draws a 1.5 pt ring and a 36% glow
-  fading over about 20 pt (σ 7 pt) in a violet, pink, and cyan gradient around the plate (ring `#B39DFB`,
-  `#F0A6EA`, `#67D8EE`; glow `#7C3AED`, `#C026D3`, `#0891B2`), cyan at the left end and pink at the
-  right. Derek picked both. Neither moves, so reduced motion changes nothing. In the notch island only the ring shows, and Labs' notch indicator
-  (the ears) draws no border.
+- While the dictation runs Jev, the HUD draws its waveform red `#FF453A` (macOS's dark system red;
+  `src/fork/jev_hud.wgsl`) instead of the pearl white (recording) or agent blue (processing), from the
+  start of the recording through processing, until the next capture starts or this one is cancelled. The plate is dark in either
+  appearance, so the red is the same in both. It covers the Dot scope's dots and the glow behind them,
+  in the plate and in the notch island; a failed capture keeps its coral, and the plate, Live text, Labs'
+  notch indicator (the ears), the classic indicator, and a field drawn in another surface keep their
+  colours. Nothing moves, so reduced motion changes nothing.
 - The choice reaches processing through the clip's `submitted_at`, the job's `timings.total_started`; at
   most 16 submitted choices wait for their jobs.
 

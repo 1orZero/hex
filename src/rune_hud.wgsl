@@ -344,7 +344,6 @@ fn dot_scope_fragment(in: Varyings) -> @location(0) vec4f {
             let lit = 0.035 + 0.5 * glint_k * pow(top, 1.7) + 0.02 * bottom;
             composite(&result, vec3f(0.95, 0.97, 1.0), rim_k * lit * line);
         }
-        jev_border(&result, point, distance, aa, island_shape);
     }
 
     // The dots keep their own plate while hover Lock -> Submit widens the pill.
@@ -356,7 +355,7 @@ fn dot_scope_fragment(in: Varyings) -> @location(0) vec4f {
         let t = clamp(length(point - dot_plate) / reach, 0.0, 1.0);
         let strength = select(0.19, 0.3, dark) * 0.55 * min(1.0, u.glow);
         let middle = mix(u.base.rgb, u.core.rgb, 0.5);
-        composite(&result, mix(middle, u.base.rgb, t), strength * (1.0 - t) * shape);
+        composite(&result, jev_wave(mix(middle, u.base.rgb, t)), strength * (1.0 - t) * shape);
     }
 
     let columns = i32(u.columns + 0.5);
@@ -394,7 +393,7 @@ fn dot_scope_fragment(in: Varyings) -> @location(0) vec4f {
             let dot_radius = (0.25 + 0.17 * pow(power, 0.6))
                 * mix(1.0, mix(0.82, 1.0, fresh), sstep(0.03, 0.2, power)) * pitch;
             let core = clamp(power * power * 1.1, 0.0, 0.9) * mix(0.3, 1.0, fresh);
-            let color = mix(u.base.rgb, u.core.rgb, core);
+            let color = jev_wave(mix(u.base.rgb, u.core.rgb, core));
             let from_center = length(point - center);
             if (!dots_only && power > 0.05) {
                 // Glass keeps its body's colour, so a lit dot's halo is a

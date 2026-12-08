@@ -1094,7 +1094,7 @@ impl DotUniforms {
                 pose.done,
                 pose.fail,
                 pose.shift - pill_dx,
-                crate::fork::jev_key::hud_border(),
+                crate::fork::jev_key::hud_wave(),
             ],
             glass: if glass_hud {
                 [
@@ -1338,7 +1338,6 @@ impl Compositor<Hud> for HudCompositor {
 
         #[cfg(target_os = "macos")]
         {
-            crate::fork::jev_key::hud_dark(f.rt.env.system_dark);
             let glass_hud = crate::labs::liquid_glass_hud();
             if !glass_hud && !f.rt.state.hover.ui_visible() && !f.rt.state.hover.ui_built() {
                 // Exact stock macOS path while Labs › Liquid Glass HUD is off.

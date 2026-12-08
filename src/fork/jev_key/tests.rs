@@ -30,21 +30,21 @@ fn recording(recording: Recording, initial: bool) -> State {
 #[test]
 fn a_held_dictation_takes_j_with_option_down_and_flips_once_per_press() {
     let mut state = recording(holding_option(true), false);
-    assert!(!state.border());
+    assert!(!state.red_wave());
     assert!(
         state.claims(J, OPTION_KEY_MASK),
         "no chord evidence for the HID tap"
     );
     assert!(state.take(key(J, true, OPTION_KEY_MASK)));
-    assert!(state.border());
+    assert!(state.red_wave());
     // Repeats of the held key are kept from the app but flip nothing.
     assert!(state.take(key(J, true, OPTION_KEY_MASK)));
     assert!(state.take(key(J, true, OPTION_KEY_MASK)));
-    assert!(state.border());
+    assert!(state.red_wave());
     assert!(state.take(key(J, false, OPTION_KEY_MASK)));
     assert!(state.take(key(J, true, OPTION_KEY_MASK)));
     assert!(state.take(key(J, false, OPTION_KEY_MASK)));
-    assert!(!state.border(), "a second press flips back");
+    assert!(!state.red_wave(), "a second press flips back");
 }
 
 #[test]
@@ -58,7 +58,7 @@ fn a_hands_free_dictation_takes_j_alone() {
     );
     assert!(state.take(key(J, true, 0)));
     assert!(state.take(key(J, false, 0)));
-    assert!(state.border());
+    assert!(state.red_wave());
 }
 
 #[test]
@@ -68,7 +68,7 @@ fn other_keys_and_other_chords_reach_the_app() {
     assert!(!state.take(key(K, false, OPTION_KEY_MASK)));
     assert!(!state.take(key(J, true, OPTION_KEY_MASK | COMMAND_KEY_MASK)));
     assert!(!state.claims(J, OPTION_KEY_MASK | COMMAND_KEY_MASK));
-    assert!(!state.border());
+    assert!(!state.red_wave());
 }
 
 #[test]
@@ -94,7 +94,7 @@ fn nothing_is_taken_while_idle_or_without_jev_registered() {
     let generation = unregistered.follow(holding_option(true)).unwrap();
     unregistered.resolve(generation, None);
     assert!(!unregistered.take(key(J, true, OPTION_KEY_MASK)));
-    assert!(!unregistered.border());
+    assert!(!unregistered.red_wave());
 
     let mut other = State::default();
     other.follow(Recording::Other);
@@ -129,7 +129,7 @@ fn a_dictation_started_in_the_pass_that_ended_the_last_one_is_new() {
         }),
     );
     assert!(
-        !state.border(),
+        !state.red_wave(),
         "it starts from 使用 Jev, not the last choice"
     );
     state.follow(holding_option(true));
@@ -144,8 +144,8 @@ fn a_dictation_started_in_the_pass_that_ended_the_last_one_is_new() {
 fn the_dictation_starts_from_outputs_switch_and_shows_it() {
     let state = recording(holding_option(true), true);
     assert!(
-        state.border(),
-        "使用 Jev on: the border shows from the start"
+        state.red_wave(),
+        "使用 Jev on: the wave is red from the start"
     );
 }
 
@@ -163,7 +163,7 @@ fn a_late_resolution_for_an_older_dictation_changes_nothing() {
         }),
     );
     assert!(state.resolved.is_none());
-    assert!(!state.border());
+    assert!(!state.red_wave());
 }
 
 #[test]
@@ -199,23 +199,23 @@ fn only_a_flipped_choice_reaches_processing_for_its_own_job() {
 }
 
 #[test]
-fn a_cancelled_dictation_keeps_no_choice_and_no_border() {
+fn a_cancelled_dictation_keeps_no_choice_and_no_red_wave() {
     let at = Instant::now();
     let mut state = recording(holding_option(true), false);
     state.take(key(J, true, OPTION_KEY_MASK));
     state.cancelled();
-    assert!(!state.border());
+    assert!(!state.red_wave());
     state.submitted(at);
     assert_eq!(state.choice(at), None);
 }
 
 #[test]
-fn a_raw_or_programmatic_capture_shows_no_border_from_the_last_dictation() {
+fn a_raw_or_programmatic_capture_shows_no_red_wave_from_the_last_dictation() {
     let mut state = recording(holding_option(true), true);
     state.follow(Recording::Idle);
-    assert!(state.border(), "the processing dictation still runs Jev");
+    assert!(state.red_wave(), "the processing dictation still runs Jev");
     state.follow(Recording::Other);
-    assert!(!state.border());
+    assert!(!state.red_wave());
 }
 
 #[test]
@@ -307,12 +307,4 @@ fn a_key_hex_uses_while_dictating_is_refused() {
         ),
         Some(Refusal::NeedsKey)
     );
-}
-
-#[test]
-fn the_hud_border_takes_the_appearance_and_shows_only_with_jev() {
-    assert_eq!(border_look(false, true), 0.0);
-    assert_eq!(border_look(false, false), 0.0);
-    assert_eq!(border_look(true, true), 1.0, "jev_hud.wgsl's dark border");
-    assert_eq!(border_look(true, false), 2.0, "jev_hud.wgsl's light border");
 }
