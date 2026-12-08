@@ -655,7 +655,8 @@ A Capy automation runs `~/.hex-fork/repo/fork/daily.sh` every day at 22:00 Asia/
    release is neither a draft nor a prerelease. When `stable` doesn't contain it, `git merge <tag>`.
 2. iOS sync: fetch `origin/ios-stable` and upstream's `ios-beta-appstore-*` tags, then take the newest
    `ios-beta-appstore-X.Y.Z` by version. When `ios-stable` doesn't contain it, merge it in
-   `~/.hex-fork/ios-src` against the App Store tag `ios-stable` last merged (see "Merge conflicts").
+   `~/.hex-fork/ios-src` against the App Store tag `ios-stable` last merged, or against git's merge base when the new tag descends
+   from that tag, as it does since `ios-beta-appstore-1.0.6` (see "Merge conflicts").
 3. Decide: the Mac app is up to date only when the signed bundle and `state/mac-identity` identify
    `io.veraze.hex.mac`, and both the bundle's commit and `state/mac-installed` match the candidate
    (the merge, or `origin/stable`). The iPhone still checks its candidate against `state/ios-installed`.
@@ -719,8 +720,9 @@ then run `fork/daily.sh --continue`, which builds both apps, pushes, and install
 resolution isn't clear, run `git -C ~/.hex-fork/repo merge --abort` and report the conflict; the next
 run aborts any merge still in progress and tries again.
 
-On exit 23 the `ios-stable` merge stays in `~/.hex-fork/ios-src`. App Store tags are release trees beside
-upstream's `dev`, so the script merges against the App Store tag `ios-stable` last merged rather than
+On exit 23 the `ios-stable` merge stays in `~/.hex-fork/ios-src`. App Store tags before 1.0.6 are release trees beside
+upstream's `dev`, so unless the new tag descends from the App Store tag `ios-stable` last merged (1.0.6 and later
+do, and `ios-stable` may hold dev beta tags past it), the script merges against that tag rather than
 git's merge base: it applies the fork's changes (`ios-stable` against that tag) to the new tag, and only
 those changes can conflict. `HEAD` there is the new tag; resolve each file by taking upstream's version
 and re-applying only the hooks in `ios-stable`'s `FORK.md`, `git add` it (don't commit), then run
