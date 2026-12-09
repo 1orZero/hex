@@ -254,6 +254,10 @@ impl ModelDefinition {
     /// and search use the vocabulary with every model.
     pub fn vocabulary_use(&self) -> VocabularyUse {
         match &self.runtime {
+            #[cfg(target_os = "macos")]
+            ModelRuntime::Gguf(artifact) if crate::fork::kiita::reads_context(artifact) => {
+                VocabularyUse::Prompt
+            }
             ModelRuntime::Gguf(artifact) => {
                 super::readiness::vocabulary_use_for_architecture(artifact.architecture)
             }
@@ -268,6 +272,8 @@ impl ModelDefinition {
         entries: &[crate::dictation::vocabulary::VocabularyEntry],
     ) -> usize {
         match &self.runtime {
+            #[cfg(target_os = "macos")]
+            ModelRuntime::Gguf(_) if !self.uses_vocabulary() => 0,
             ModelRuntime::Gguf(artifact) => {
                 crate::dictation::vocabulary::terms_read(entries, artifact.architecture)
             }

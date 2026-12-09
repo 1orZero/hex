@@ -5,6 +5,7 @@ pub mod annotate;
 pub mod dropline;
 pub mod jev;
 pub mod jev_key;
+pub mod kiita;
 pub mod mac_identity;
 pub mod meeting_seam;
 pub mod qwen3;
