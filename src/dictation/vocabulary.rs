@@ -471,6 +471,8 @@ pub(crate) const QWEN_VOCABULARY_CHARS: usize = 1_000;
 pub(crate) fn prompt_chars(architecture: &str) -> Option<usize> {
     match architecture {
         "whisper" => Some(500),
+        #[cfg(target_os = "macos")]
+        "cohere_v2" => Some(crate::fork::kiita::PROMPT_CHARS),
         _ => None,
     }
 }

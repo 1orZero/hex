@@ -16,10 +16,11 @@ Dropline hooks (see "Qwen (DashScope)"), the iPhone vocabulary link (see
 "Vocabulary"), screen text (see "Screen text"), Traditional Chinese in Annotate and meetings (see
 "Traditional Chinese in Annotate and meetings"), meetings through Dropline (see "Meetings through
 Dropline"), the Output pane's switches (see "Output switches"), continued dictations in History (see
-"Continued dictations in History"), the Jev key (see "Jev key"), wrapped live text (see "Live text wraps (macOS)"), and the Mac bundle identity (see "Mac app"). Every hook in a file all three OSes build runs only on macOS (behind
+"Continued dictations in History"), the Jev key (see "Jev key"), wrapped live text (see "Live text wraps (macOS)"), Kiita's vocabulary prompt (see "Kiita"), and the Mac bundle identity (see "Mac app"). Every hook in a file all three OSes build runs only on macOS (behind
 `#[cfg(target_os = "macos")]`, or after `build.rs`'s macOS check), so Linux and Windows build upstream's
-code unchanged. The one exception is the live text hooks, which every OS compiles but which change behavior
-only on macOS (`fork::enabled()` is false elsewhere). The `clean_summary` cut in `src/meeting/notes.rs` and the
+code unchanged. The exceptions are the live text hooks, which every OS compiles but which change behavior
+only on macOS (`fork::enabled()` is false elsewhere), and `Cargo.toml`'s transcribe.cpp source, which every OS
+builds but which changes nothing without a Kiita GGUF. The `clean_summary` cut in `src/meeting/notes.rs` and the
 `keep_across` hook in `src/meeting/transcript.rs` are upstream fixes carried before a release has
 them, not features.
 
@@ -90,6 +91,9 @@ them, not features.
 | `src/microphone_activity.rs` | `is_hex_bundle` | Excludes the fork app and its Scrawl helper from meeting audio sources. |
 | `src/audio/hex_microphone.rs` | `driver_candidate_paths` | Looks for the fork's bundled driver at the new install path instead of falling back to the official app's copy. |
 | `src/updater.rs` | `Updater::start` | A fork build reports updates unavailable even when launched directly, without LaunchServices environment variables. |
+| `Cargo.toml` | `[patch.crates-io]`: the `git` and `rev` of `transcribe-cpp`, `transcribe-cpp-sys`, and `transcribe-cpp-types` | The fork's transcribe.cpp: upstream's pinned revision plus one commit that lets a Kiita GGUF read a context prompt (see "Kiita"). Every OS builds it; models without the GGUF key behave as before. When a release merge changes upstream's pin, rebase that commit onto the new revision and point all three lines at the result. |
+| `src/transcription/definitions.rs` | `vocabulary_use`: `#[cfg(target_os = "macos")] ModelRuntime::Gguf(artifact) if crate::fork::kiita::reads_context(artifact) => VocabularyUse::Prompt,` before the GGUF arm; `vocabulary_terms_read`: `#[cfg(target_os = "macos")] ModelRuntime::Gguf(_) if !self.uses_vocabulary() => 0,` first (6 lines) | A Kiita import reads the vocabulary as a prompt: Settings says so, screen terms are read for it, and "sounds like" spellings are corrected after its runs. The released Cohere Transcribe 2 models still read none. |
+| `src/dictation/vocabulary.rs` | `prompt_chars`: `#[cfg(target_os = "macos")] "cohere_v2" => Some(crate::fork::kiita::PROMPT_CHARS),` (2 lines) | Kiita's prompt budget. `gguf_session` asks for it only when transcribe.cpp advertises a context prompt, which it does only for a Kiita GGUF. |
 
 The window hooks draw nothing in scenes and tests (`Ui::live` is false), so the goldens are unchanged.
 
@@ -146,6 +150,53 @@ anomalyco/hex#1734, so the fork no longer carries it in `crates/capture/build.rs
   `src/meeting/transcript.rs` `keep_across` row); its end-to-end test is in `src/meeting/fork_tests.rs`.
 - `fork/docs/`: the glossary (`GLOSSARY.md`) and the decisions (`adr/`) behind the fork's meeting, Annotate,
   and screen text features, in Traditional Chinese as Derek accepted them.
+- `src/fork/kiita.rs` and `fork/kiita_gguf.py`: Kiita's vocabulary prompt and the script that builds its GGUF
+  (see "Kiita").
+
+## Kiita
+
+[Kiita](https://huggingface.co/cattworks/kiita-nano) (`cattworks/kiita-nano`, 450M, and `cattworks/kiita-2b`) is
+Cohere Transcribe 2 with a decoder LoRA merged into its weights, trained to spell the terms placed after
+`<|startofcontext|>` in the decoder prompt. Hex Fork feeds it the vocabulary there, the way Whisper reads its
+prompt: the first terms that fit 400 characters, joined with ", ", in whole-clip runs only. Live streams and
+the released Cohere Transcribe 2 models get no vocabulary.
+
+```text
+saved vocabulary + mode terms + screen terms
+  └─ gguf_session: Prompt(400) "Kaffar, Dropline, Veraze, …"           (src/fork/kiita.rs)
+      └─ transcribe.cpp cohere_v2, only when the GGUF sets stt.cohere_v2.prompt.context_token_id
+          ▁ <|startofcontext|> [terms, ≤ 256 tokens] <|startoftranscript|> <|pnc|> <|style|> <|lang|>
+```
+
+Hex recognizes a Kiita import by its header: architecture `cohere_v2` and `stt.variant` starting with
+`kiita`. transcribe.cpp puts the prompt in only when the file also sets `stt.cohere_v2.prompt.context_token_id`,
+which `fork/kiita_gguf.py` writes. The transcribe.cpp commit is on branch `hex-fork/cohere-v2-context` of
+[1orZero/transcribe.cpp](https://github.com/1orZero/transcribe.cpp/tree/hex-fork/cohere-v2-context), a fork of
+`anomalyco/transcribe.cpp`; `~/.hex-fork/transcribe.cpp` is its clone.
+
+### Build and import the GGUF
+
+transcribe.cpp's converter targets a pre-release Transformers API, so `fork/kiita_gguf.py` starts from the
+official BF16 GGUF instead. It swaps in Kiita's 44 (Nano) or 88 (2B) decoder projections bit-exactly, checks
+that every other decoder tensor matches, renames the model, and adds the context key.
+
+```sh
+uv venv --python 3.12 env && VIRTUAL_ENV=env uv pip install torch gguf safetensors numpy
+huggingface-cli download cattworks/kiita-nano --local-dir kiita-nano
+huggingface-cli download handy-computer/cohere-transcribe-2.0-nano-gguf cohere-transcribe-2.0-nano-BF16.gguf \
+  --revision e964315c3683c5c767418452ccce0819f455ac11 --local-dir base
+env/bin/python -I fork/kiita_gguf.py base/cohere-transcribe-2.0-nano-BF16.gguf kiita-nano kiita-nano-BF16.gguf \
+  --variant kiita-nano --name "Kiita Nano" --repo cattworks/kiita-nano
+cmake -S ~/.hex-fork/transcribe.cpp -B build -DCMAKE_BUILD_TYPE=Release -DTRANSCRIBE_BUILD_TOOLS=ON && cmake --build build -j
+build/bin/transcribe-quantize kiita-nano-BF16.gguf kiita-nano-Q8_0.gguf --quant Q8_0
+"/Applications/Hex Fork.app/Contents/MacOS/hex" model import kiita-nano-Q8_0.gguf
+```
+
+For the 2B, use `cattworks/kiita-2b`, `handy-computer/cohere-transcribe-2.0-gguf`'s
+`cohere-transcribe-2.0-BF16.gguf` at `c5ee570b152bafdede71a08da15a10526d889209`, and
+`--variant kiita-2b --name "Kiita 2B" --repo cattworks/kiita-2b`. Quantizing the official BF16 files the same way
+reproduces the catalog's Q8_0 files byte for byte. Choose the import in the model picker; Hex runs only F32, F16,
+and Q8_0 weights without Labs › Smaller model files.
 
 ## Dropline private API
 

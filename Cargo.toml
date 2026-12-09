@@ -52,10 +52,12 @@ strip = true
 #   spellings, default boost 1.5, and sublinear contextual short-term biasing
 # (The NeMo padding-frame fix #252/#255 is included in upstream 0.4.2+.)
 # Drop this once a transcribe.cpp release carries them.
+# Fork: the source is that revision plus one commit that lets a Kiita GGUF read
+# a context prompt (FORK.md, "Kiita").
 [patch.crates-io]
-transcribe-cpp = { git = "https://github.com/anomalyco/transcribe.cpp", rev = "5c01a045f55ba0068b61f1a82a2628aa7bf8919f" }
-transcribe-cpp-sys = { git = "https://github.com/anomalyco/transcribe.cpp", rev = "5c01a045f55ba0068b61f1a82a2628aa7bf8919f" }
-transcribe-cpp-types = { git = "https://github.com/anomalyco/transcribe.cpp", rev = "5c01a045f55ba0068b61f1a82a2628aa7bf8919f" }
+transcribe-cpp = { git = "https://github.com/1orZero/transcribe.cpp", rev = "23dfd97c3e492bf201f2bc317361f5d7ce7c9ff4" }
+transcribe-cpp-sys = { git = "https://github.com/1orZero/transcribe.cpp", rev = "23dfd97c3e492bf201f2bc317361f5d7ce7c9ff4" }
+transcribe-cpp-types = { git = "https://github.com/1orZero/transcribe.cpp", rev = "23dfd97c3e492bf201f2bc317361f5d7ce7c9ff4" }
 # The crates Rune patches in its own workspace (Rune's README, "Depending on
 # Rune"): a dependency's `[patch]` never reaches the workspace that depends on
 # it, and without these Hex builds against stock winit, sctk-adwaita,
