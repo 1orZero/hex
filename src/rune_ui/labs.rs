@@ -749,6 +749,11 @@ fn rows(ui: &Ui) -> Vec<Row> {
     // macOS's paster can bring the app a capture started in back to the front.
     if caps.os == super::platform::Os::Macos {
         rows.push(row(Feature::ReturnToApp, Some(&PANEL)));
+        // macOS's paster types into Omnissa Horizon instead of pasting, so
+        // Linux renders of macOS scenes leave it out.
+        if cfg!(target_os = "macos") {
+            rows.push(row(Feature::HorizonTyping, Some(&KEYBOARD)));
+        }
         // macOS's listener answers a printing start when its dictation ends.
     }
     // macOS's shortcut machine takes a shortcut without a key.
@@ -920,10 +925,16 @@ fn rows(ui: &Ui) -> Vec<Row> {
     rows.push(row(Feature::BenchmarkDetails, None));
     rows.push(row(Feature::ModelInPlace, None));
     // Metal has the K-quant kernels; the Vulkan builds embed shaders only for
-    // the catalog's types.
-    if caps.os == super::platform::Os::Macos {
-        rows.push(row(Feature::KQuantModels, None));
-    }
+    // the catalog's types, so elsewhere these files run on the CPU (#3590).
+    rows.push(Row {
+        note: (caps.os != super::platform::Os::Macos
+            && ui.settings.transcription_device != crate::app_settings::TranscriptionDevice::Cpu)
+            .then(|| {
+            tr("These files run only on the CPU. Set General › Speech engine to CPU to use them.")
+                .to_owned()
+        }),
+        ..row(Feature::KQuantModels, None)
+    });
     rows.push(row(Feature::PickerDownloaded, None));
     // The card names the kinds the drop target offers, unless an
     // organization's lock already says why it can't be used.
@@ -1182,6 +1193,7 @@ fn row_key(lab: Lab) -> &'static str {
         Feature::AirPodsDirectCapture => "lab-airpods-direct-capture",
         Feature::AirpodsStereo => "lab-airpods-stereo",
         Feature::MeetingLifecycleEvents => "lab-meeting-lifecycle-events",
+        Feature::HorizonTyping => "lab-horizon-typing",
     }
 }
 
