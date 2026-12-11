@@ -19,9 +19,9 @@ Dropline"), the Output pane's switches (see "Output switches"), continued dictat
 "Continued dictations in History"), the Jev key (see "Jev key"), wrapped live text (see "Live text wraps (macOS)"), Kiita's vocabulary prompt (see "Kiita"), and the Mac bundle identity (see "Mac app"). Every hook in a file all three OSes build runs only on macOS (behind
 `#[cfg(target_os = "macos")]`, or after `build.rs`'s macOS check), so Linux and Windows build upstream's
 code unchanged. The exceptions are the live text hooks, which every OS compiles but which change behavior
-only on macOS (`fork::enabled()` is false elsewhere), `Cargo.toml`'s transcribe.cpp source (and `nix/package.nix`'s
-pin of it), which every OS builds but which changes nothing without a Kiita GGUF, and the visibility of
-`WordTiming` and `History.io`, which changes no behavior. The `clean_summary` cut in `src/meeting/notes.rs` and the
+only on macOS (`fork::enabled()` is false elsewhere), `Cargo.toml`'s transcribe.cpp source, which every OS
+builds but which changes nothing without a Kiita GGUF (`nix/package.nix` pins the same commit for the Linux
+Nix package), and the visibility of `WordTiming` and `History.io`, which changes no behavior. The `clean_summary` cut in `src/meeting/notes.rs` and the
 `keep_across` hook in `src/meeting/transcript.rs` are upstream fixes carried before a release has
 them, not features.
 

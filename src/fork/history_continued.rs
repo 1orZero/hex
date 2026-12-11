@@ -487,8 +487,11 @@ mod tests {
             let _ = done.send(());
             result
         });
-        let _ = finished.recv_timeout(Duration::from_millis(200));
+        let waited = finished.recv_timeout(Duration::from_millis(200)).is_err();
+        // Released before asserting, so a failure doesn't leave the worker
+        // holding the I/O lane that dropping `history` waits for.
         resume.send(()).unwrap();
+        assert!(waited, "the continue waits for the worker's write");
         assert!(thread.join().unwrap().unwrap());
         history.flush();
 
