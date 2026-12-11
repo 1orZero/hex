@@ -114,8 +114,13 @@ impl State {
 }
 
 impl History {
-    /// Adds `draft` to entry `id` ([`HistoryStore::continue_entry`]).
+    /// Adds `draft` to entry `id` ([`HistoryStore::continue_entry`]) on the
+    /// history I/O lane, after the worker's queued audio and rollup writes:
+    /// the entry's WAV and its rollup count are on disk before they are added
+    /// to, and no save rewrites or sweeps them meanwhile.
     fn continue_entry(&self, id: u64, draft: &HistoryDraft) -> io::Result<bool> {
+        let _io = self.io.lock().unwrap_or_else(|error| error.into_inner());
+        super::deferred::drain(&self.store);
         self.synced()
             .continue_entry(id, draft, super::now_ms(), crate::labs::history_stats())
     }
@@ -449,6 +454,49 @@ mod tests {
             std::fs::metadata(&file).unwrap().len()
         );
         assert!(!recordings::path(&store.recordings, SCRATCH_ID).exists());
+    }
+
+    #[test]
+    fn a_continued_dictation_waits_for_the_queued_audio_it_extends() {
+        use std::sync::{Arc, mpsc};
+        use std::time::Duration;
+
+        let path = temp_path("queued");
+        let mut store = HistoryStore::open(path, HistoryRetention::Day, super::super::now_ms());
+        let (writing, started) = mpsc::channel();
+        let (resume, resumed) = mpsc::channel::<()>();
+        let resumed = Mutex::new(resumed);
+        store.deferred.recording_hook = Some(Arc::new(move || {
+            let _ = writing.send(());
+            let _ = resumed.lock().unwrap().recv();
+        }));
+        let history = History::new(store);
+        let first = Recording::from_samples(vec![0.25; 1_600]);
+        let id = history
+            .record(draft("qa a", "qa a", 100, Some(first)))
+            .unwrap()
+            .unwrap();
+        started.recv().unwrap();
+
+        // The worker is writing entry `id`'s audio; continue it meanwhile.
+        let continuing = history.clone();
+        let (done, finished) = mpsc::channel();
+        let second = Recording::from_samples(vec![-0.5; 800]);
+        let thread = std::thread::spawn(move || {
+            let result = continuing.continue_entry(id, &draft("qa b", "qa b", 50, Some(second)));
+            let _ = done.send(());
+            result
+        });
+        let _ = finished.recv_timeout(Duration::from_millis(200));
+        resume.send(()).unwrap();
+        assert!(thread.join().unwrap().unwrap());
+        history.flush();
+
+        let file = history
+            .recording_path(id)
+            .expect("the entry keeps its audio");
+        let samples = WavReader::open(&file).unwrap().samples::<i16>().count();
+        assert_eq!(samples, 2_400, "both parts' audio");
     }
 
     #[test]

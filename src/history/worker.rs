@@ -69,7 +69,7 @@ impl Drop for ReadyOnDrop {
 pub struct History {
     pub(super) store: Arc<Mutex<HistoryStore>>,
     ready: Arc<ReadyGate>,
-    io: Arc<Mutex<()>>,
+    pub(super) io: Arc<Mutex<()>>,
     /// Asks the worker to save a deferred record. Only handles own senders:
     /// dropping the last clone saves what is left and stops the worker.
     saves: mpsc::SyncSender<()>,
