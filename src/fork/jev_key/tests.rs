@@ -274,6 +274,7 @@ fn a_key_hex_uses_while_dictating_is_refused() {
         extra_dictation_hotkeys: vec![crate::app_settings::ExtraDictationHotkey {
             binding: Some(letter(17, "T", HotkeyModifiers::option())),
             mode: crate::app_settings::ExtraDictationMode::Tap,
+            dictation_mode: None,
         }],
         ..AppSettings::default()
     };

@@ -161,7 +161,7 @@ impl HistoryStore {
             }
             _ => 0,
         };
-        let entry = &mut self.entries[index];
+        let entry = &mut self.entries_mut()[index];
         entry.raw_text = truncated(&joined(&entry.raw_text, &draft.raw_text), MAX_TEXT_BYTES);
         entry.final_text = truncated(
             &joined(&entry.final_text, &draft.final_text),
@@ -173,7 +173,7 @@ impl HistoryStore {
         entry.recording_bytes = recording_bytes;
         self.prune(now_ms);
         if let Err(error) = self.persist() {
-            if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
+            if let Some(entry) = self.entries_mut().iter_mut().find(|entry| entry.id == id) {
                 *entry = previous;
             }
             return Err(error);

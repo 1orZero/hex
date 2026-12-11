@@ -58,11 +58,10 @@ fn finalize(
         envelope: EchoEnvelope::default(),
         model: ChunkModel::new(selection.clone()),
     };
-    let (entries, words, echo_count) =
-        transcribe_timed(&directory, &manifest, &selection, Some(rolling)).unwrap();
-    assert_eq!(echo_count, 0);
+    let transcript = transcribe_timed(&directory, &manifest, &selection, Some(rolling)).unwrap();
+    assert_eq!(transcript.echo_suppressed, 0);
     fs::remove_dir_all(directory).unwrap();
-    (entries, words)
+    (transcript.entries, transcript.words)
 }
 
 fn word(start_ms: u64, end_ms: u64, text: &str) -> WordTiming {

@@ -201,6 +201,7 @@ pub(super) fn manifest(id: &str) -> MeetingManifest {
         calendar: None,
         title_source: None,
         chapters: Vec::new(),
+        tags: Vec::new(),
         chapters_refined: false,
         retention_applies: false,
         export_sha256: None,
@@ -208,8 +209,11 @@ pub(super) fn manifest(id: &str) -> MeetingManifest {
         notes_export_sha256: None,
         notes_export_removed: false,
         audio_removed_at_ms: None,
+        transcript_language: None,
         imported: false,
         speakers: Speakers::default(),
+        diarizer_version: None,
+        warnings: Vec::new(),
     }
 }
 

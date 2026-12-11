@@ -275,7 +275,7 @@ fn an_unconfirmed_portal_shortcut_is_not_called_refused() {
 }
 
 /// #1120: a check the person asked for says how it went; the hourly check
-/// alone keeps the footer's words.
+/// alone leaves the footer at the version and its refresh button.
 #[test]
 fn an_asked_update_check_says_how_it_went() {
     fn status(rt: &mut Runtime<Ui>, status: DesktopUpdateStatus) {
@@ -289,8 +289,19 @@ fn an_asked_update_check_says_how_it_went() {
     }
     let mut rt = runtime("portal", true, PANE_SIZE);
     status(&mut rt, DesktopUpdateStatus::Current);
-    assert!(texts(&rt).iter().any(|text| text == "Check for updates"));
-    tap(&mut rt, "update-status");
+    let check = element(&rt, "update-check");
+    assert_eq!(check.label.as_deref(), Some("Check for updates"));
+    assert!(
+        rt.find("update-status").is_none(),
+        "nothing asked, nothing said"
+    );
+    status(&mut rt, DesktopUpdateStatus::Checking);
+    assert!(
+        rt.find("update-status").is_none(),
+        "the hourly check is quiet"
+    );
+    status(&mut rt, DesktopUpdateStatus::Current);
+    tap(&mut rt, "update-check");
     assert!(
         sent(&rt)
             .iter()
@@ -819,14 +830,20 @@ fn flush(rt: &mut Runtime<Ui>) {
 /// pulsing dot of something live, Output's turning spark, or the
 /// shortcut explainer's looping demo, and under Reduce Motion, which stills
 /// them all, no scene asks for another frame.
-#[test]
-fn every_scene_stops_asking_for_frames() {
+fn check_scenes_stop_asking_for_frames(shard: usize, shards: usize) {
     const FRAME: f64 = 1.0 / 60.0;
     let wants_frame =
         |rt: &mut Runtime<Ui>| rt.frame(FRAME) || rt.has_pending_input() || rt.live_pending();
     let mut moving = Vec::new();
     let mut drawing = Vec::new();
-    for (scene, _) in SCENES.iter().filter(|(name, _)| *name != "live") {
+    for (index, (scene, _)) in SCENES
+        .iter()
+        .filter(|(name, _)| *name != "live")
+        .enumerate()
+    {
+        if index % shards != shard {
+            continue;
+        }
         let mut rt = runtime(scene, true, PANE_SIZE);
         for _ in 0..150 {
             rt.frame(1.0 / 30.0);
@@ -853,6 +870,26 @@ fn every_scene_stops_asking_for_frames() {
         drawing.is_empty(),
         "still asking for frames under Reduce Motion: {drawing:?}"
     );
+}
+
+#[test]
+fn every_scene_stops_asking_for_frames_part_0() {
+    check_scenes_stop_asking_for_frames(0, 4);
+}
+
+#[test]
+fn every_scene_stops_asking_for_frames_part_1() {
+    check_scenes_stop_asking_for_frames(1, 4);
+}
+
+#[test]
+fn every_scene_stops_asking_for_frames_part_2() {
+    check_scenes_stop_asking_for_frames(2, 4);
+}
+
+#[test]
+fn every_scene_stops_asking_for_frames_part_3() {
+    check_scenes_stop_asking_for_frames(3, 4);
 }
 
 #[test]
@@ -1260,7 +1297,7 @@ fn a_settings_row_shows_no_hover_or_press_of_its_own() {
 #[test]
 fn hover_leaves_at_once() {
     let mut rt = runtime("mac-settings", true, PANE_SIZE);
-    for key in ["update-status", "dictation-hotkey", "microphone-control"] {
+    for key in ["update-check", "dictation-hotkey", "microphone-control"] {
         let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no element {key}"));
         rt.pointer_move(x, y);
         rt.frame(1.0 / 120.0);
@@ -3634,7 +3671,10 @@ fn the_sound_sets_sheet_plays_and_chooses_sets() {
 #[test]
 fn a_download_in_progress_can_be_cancelled() {
     let mut rt = runtime("picker-downloading", true, PANE_SIZE);
-    tap(&mut rt, "model1/action/cell/slot/preparing/cancel-model");
+    // The comparison columns follow the language's recommendations, so find
+    // the downloading model's cancel control rather than a fixed column.
+    let cancel = element(&rt, "preparing/cancel-model").path;
+    tap(&mut rt, &cancel);
     assert!(matches!(sent(&rt), [Request::CancelModel]));
 }
 
@@ -4538,6 +4578,8 @@ fn goldens() {
             "mac-labs",
             "mac-labs-link",
             "mac-labs-yolo-mode",
+            // Labs › Cancel in any mode: Hold's cancel row (issue 3399).
+            "hold-cancel",
             "output",
             "modes",
             "modes-picker",
@@ -4546,6 +4588,8 @@ fn goldens() {
             // the toast of the file running with its progress.
             "drop-hover",
             "drop-running",
+            // General's Agent setup sheet, an agent in each state.
+            "mac-settings-agent-setup",
         ] {
             check_golden(scene, dark, PANE_SIZE);
         }
@@ -4565,6 +4609,7 @@ fn goldens() {
 
 mod application_picker;
 mod drop_transcribe;
+mod meeting_again;
 mod onboarding_check;
 mod panes;
 
