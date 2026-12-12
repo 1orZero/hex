@@ -19,8 +19,9 @@ Dropline"), the Output pane's switches (see "Output switches"), continued dictat
 "Continued dictations in History"), the Jev key (see "Jev key"), wrapped live text (see "Live text wraps (macOS)"), Kiita's vocabulary prompt (see "Kiita"), and the Mac bundle identity (see "Mac app"). Every hook in a file all three OSes build runs only on macOS (behind
 `#[cfg(target_os = "macos")]`, or after `build.rs`'s macOS check), so Linux and Windows build upstream's
 code unchanged. The exceptions are the live text hooks, which every OS compiles but which change behavior
-only on macOS (`fork::enabled()` is false elsewhere), and `Cargo.toml`'s transcribe.cpp source, which every OS
-builds but which changes nothing without a Kiita GGUF. The `clean_summary` cut in `src/meeting/notes.rs` and the
+only on macOS (`fork::enabled()` is false elsewhere), `Cargo.toml`'s transcribe.cpp source, which every OS
+builds but which changes nothing without a Kiita GGUF (`nix/package.nix` pins the same commit for the Linux
+Nix package), and the visibility of `WordTiming` and `History.io`, which changes no behavior. The `clean_summary` cut in `src/meeting/notes.rs` and the
 `keep_across` hook in `src/meeting/transcript.rs` are upstream fixes carried before a release has
 them, not features.
 
@@ -49,6 +50,7 @@ them, not features.
 | `src/meeting/notes.rs` | `clean_summary`: `.unwrap_or_else(\|\| text.floor_char_boundary(MAX_SUMMARY_CHARS))` in place of `.unwrap_or(MAX_SUMMARY_CHARS)` (1 line) | Upstream fix: a summary over 400 bytes without a space (Chinese) was cut inside a character and panicked (`meeting::fork_tests::a_long_chinese_summary_without_spaces_is_cut_at_a_character`). Upstream `dev` still has the bug; take upstream's line once a release fixes it. |
 | `src/meeting/chapters.rs` | `clean_summary`: `let summary = &crate::fork::traditional::text(summary);` first (macOS, 2 lines) | Live chapter summaries. |
 | `src/meeting.rs` | `#[cfg(all(test, target_os = "macos"))] mod fork_tests;` at the end (3 lines) | The fork's tests that need the meeting module's private functions. |
+| `src/meeting/entry.rs`, `src/meeting.rs` | `WordTiming` is `pub(crate)` instead of `pub(super)` (1 line); `#[cfg(target_os = "macos")] pub(crate) use entry::WordTiming;` before `pub use entry::{…}` (2 lines) | The Dropline overlay (`fork::dropline::meeting`, `…/meeting/align.rs`) takes each final-pass row with its word timings and keeps, re-times, or drops them. |
 | `src/meeting.rs` | `record`: `let _dropline = crate::fork::dropline::meeting::start(&meeting_dir);` after `let given_title = …;` (macOS, 2 lines) | A meeting that starts while Dropline is selected sends its audio to Dropline; the guard lives until `record` returns, after the final pass. |
 | `src/meeting/audio_writer.rs` | `write_tracks`: `crate::fork::dropline::meeting::offer(directory, packet.source, packet.position, packet.sample_rate, &packet.samples)` after the packet's samples are written (macOS, 8 lines; v3.7.0 moved the function out of `src/meeting.rs`) | Hands each packet, at its place in the WAV (gaps padded), to the meeting's cutter without waiting. |
 | `src/meeting/sweep.rs` | `remove_orphaned_imports`: `crate::fork::dropline::meeting::clear_owed();` first (macOS, 2 lines); the sweep runs once per launch, and upstream `dev` calls it from `src/meeting/recovery.rs` | Once per launch: finds each meeting that sent audio and has no clear outcome, before retention expiry runs, and clears for it on its own thread, including meetings waiting for a final pass that may not run. |
@@ -74,6 +76,7 @@ them, not features.
 | `src/dictation/modes/output.rs` | `record_history`: `match history.record(draft)` becomes `match recorded`, with `#[cfg(target_os = "macos")] let recorded = crate::history::fork_continued::record(history, draft, &input.text);` and `#[cfg(not(target_os = "macos"))] let recorded = history.record(draft);` before it (5 lines) | A dictation whose paste joined the previous dictation's paste is added to that dictation's entry instead of becoming a new one. The other OSes keep upstream's call. |
 | `src/paste/macos.rs` | `Paster::insert_text`: `crate::history::fork_continued::paste(text, self.continuation.join(revision, joinable, text).is_some());` after `let joinable = …;` (4 lines) | Tells History whether each paste continues the one before it, with the same check the join right after it makes (`Continuation::join` changes nothing). |
 | `src/history.rs` | `#[cfg(target_os = "macos")] #[path = "fork/history_continued.rs"] pub(crate) mod fork_continued;` at the end of the file (4 lines) | The module sits in `src/fork/` but is `history`'s child, so it changes the store's entries, recordings, and rollup the way `record` does. |
+| `src/history/worker.rs` | `History.io` is `pub(super)` instead of private (1 line) | `fork_continued` continues an entry on History's I/O lane: it first writes what the history worker still has queued (the entry's audio, the rollup's count), and no worker save runs until it is done. |
 | `src/suppression.rs` | `event_callback`: `if crate::fork::jev_key::take(input) { return ptr::null_mut(); }` right before `send_input` (3 lines); `physical_event_callback`: `if crate::fork::jev_key::claims(code, flags) { return event; }` right before the `is_chord_evidence` check (3 lines) | The session tap keeps the Jev key's press, repeats, and release from the app in front and from the shortcut machines; the HID tap sends no chord evidence for it. Either would discard a held Option dictation. |
 | `src/recognition.rs` | `fork_jev_key::follow(&hotkeys, programmatic.is_some());` right after `input_monitor.set_tap_policy(…)`; `#[path = "fork/jev_key/listener.rs"] mod fork_jev_key;` at the end of the file (4 lines) | After each listener pass, tells `fork::jev_key` what records. The module sits in `src/fork/jev_key/` but is `recognition`'s child, so it reads the shortcut machines. |
 | `src/recognition/capture_actions.rs` | `handle_hotkey_action`, `Discard`/`Cancel`/`CancelShortcut`: `crate::fork::jev_key::cancelled();` after `context.cancel();` (1 line) | A cancelled dictation keeps no Jev choice and no red wave. |
@@ -92,6 +95,7 @@ them, not features.
 | `src/audio/hex_microphone.rs` | `driver_candidate_paths` | Looks for the fork's bundled driver at the new install path instead of falling back to the official app's copy. |
 | `src/updater.rs` | `Updater::start` | A fork build reports updates unavailable even when launched directly, without LaunchServices environment variables. |
 | `Cargo.toml` | `[patch.crates-io]`: the `git` and `rev` of `transcribe-cpp`, `transcribe-cpp-sys`, and `transcribe-cpp-types` | The fork's transcribe.cpp: upstream's pinned revision plus one commit that lets a Kiita GGUF read a context prompt (see "Kiita"). Every OS builds it; models without the GGUF key behave as before. When a release merge changes upstream's pin, rebase that commit onto the new revision, push it to a new branch `hex-fork/cohere-v2-context-vX.Y.Z` (earlier branches stay, so older `stable` commits still build), and point all three lines at the result. |
+| `nix/package.nix` | `cargoGitDependencies."transcribe-cpp-sys-0.6.0"`: `rev` and `hash` (2 lines) | The Nix build's pin of the same commit; `scripts/check-nix-git-pins.py` fails while its `rev` differs from `Cargo.lock`'s. After each rebase above, set `rev` to the new commit and `hash` to the output of `python3 -I fork/nix_git_hash.py ~/.hex-fork/transcribe.cpp <commit>` (the Mac has no Nix). When upstream bumps its pin, these two lines conflict, in the same merge as `Cargo.toml`'s; keep the key upstream uses. The fork changes these two lines rather than adding its own Nix override: an override needs changes to `nix/package.nix` and `scripts/check-nix-git-pins.py` too, and it would still conflict whenever upstream bumps its pin, the only time the fork's commit changes. |
 | `src/transcription/definitions.rs` | `vocabulary_use`: `#[cfg(target_os = "macos")] ModelRuntime::Gguf(artifact) if crate::fork::kiita::reads_context(artifact) => VocabularyUse::Prompt,` before the GGUF arm; `vocabulary_terms_read`: `#[cfg(target_os = "macos")] ModelRuntime::Gguf(_) if !self.uses_vocabulary() => 0,` first (6 lines) | A Kiita import reads the vocabulary as a prompt: Settings says so, screen terms are read for it, and "sounds like" spellings are corrected after its runs. The released Cohere Transcribe 2 models still read none. |
 | `src/dictation/vocabulary.rs` | `prompt_chars`: `#[cfg(target_os = "macos")] "cohere_v2" => Some(crate::fork::kiita::PROMPT_CHARS),` (2 lines) | Kiita's prompt budget. `gguf_session` asks for it only when transcribe.cpp advertises a context prompt, which it does only for a Kiita GGUF. |
 
@@ -157,6 +161,8 @@ after it.
   and screen text features, in Traditional Chinese as Derek accepted them.
 - `src/fork/kiita.rs` and `fork/kiita_gguf.py`: Kiita's vocabulary prompt and the script that builds its GGUF
   (see "Kiita").
+- `fork/nix_git_hash.py`: the Nix output hash of a Git commit, computed without Nix, for `nix/package.nix`'s
+  transcribe.cpp pin (see its row above).
 
 ## Kiita
 
@@ -178,7 +184,7 @@ Hex recognizes a Kiita import by its header: architecture `cohere_v2` and `stt.v
 which `fork/kiita_gguf.py` writes. The transcribe.cpp commit is on branch `hex-fork/cohere-v2-context-v3.8.1` of
 [1orZero/transcribe.cpp](https://github.com/1orZero/transcribe.cpp/tree/hex-fork/cohere-v2-context-v3.8.1), a fork of
 `anomalyco/transcribe.cpp`, on top of the revision v3.8.1 pins; `hex-fork/cohere-v2-context` keeps the v3.7.0 one.
-`~/.hex-fork/transcribe.cpp` is its clone.
+`~/.hex-fork/transcribe.cpp` is its clone. `Cargo.toml`, `Cargo.lock`, and `nix/package.nix` all name the commit.
 
 ### Build and import the GGUF
 
@@ -679,6 +685,9 @@ so a sentence spoken in two holds of the shortcut became two entries. On the Mac
   sentence. When the entry has no audio, or the new part has none, the entry keeps none.
 - With Labs › Dictation stats on, the day's rollup gets the new words and audio without counting another
   dictation.
+- History saves on its worker thread. A continued dictation waits for History's I/O lane, writes what the
+  worker still has queued (the entry's audio and its rollup count), and then changes the WAV and the
+  rollup, so it never reads a WAV the worker hasn't written and no worker save runs at the same time.
 - Paste Last still pastes the newest dictation's own text, as upstream does.
 
 ## Live text wraps (macOS)
