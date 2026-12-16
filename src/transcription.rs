@@ -1,5 +1,6 @@
 pub(crate) mod app_model_switching;
 pub(crate) mod artifacts;
+pub(crate) mod auto_languages;
 pub(crate) mod background_priority;
 #[cfg(target_os = "macos")]
 pub(crate) mod benchmark;
@@ -56,6 +57,7 @@ use crate::transcription::models::TranscriptionModelId;
 use crate::transcription::models::{
     ModelRuntime, TranscriptionModelId, TranscriptionSelection, validate,
 };
+pub use crate::transcription::transcript::Heard;
 #[cfg(target_os = "macos")]
 pub use crate::transcription::transcript::{Transcript, TranscriptSegment};
 
@@ -126,13 +128,20 @@ impl Transcriber {
 
     /// Transcribe normalized 16 kHz audio. Backend padding is applied once here,
     /// before GGUF chunking or any hex retranscription.
-    pub fn transcribe(&mut self, mut samples: Vec<f32>) -> Result<String> {
+    pub fn transcribe(&mut self, samples: Vec<f32>) -> Result<String> {
+        self.transcribe_with_language(samples)
+            .map(|heard| heard.text)
+    }
+
+    /// [`Self::transcribe`] with the language the model reported hearing;
+    /// Apple Speech reports none.
+    pub fn transcribe_with_language(&mut self, mut samples: Vec<f32>) -> Result<Heard> {
         match self {
             Self::Gguf(model) => {
                 pad_gguf_samples(&mut samples, model.model_id());
-                model.transcribe(&samples)
+                model.transcribe_with_language(&samples)
             }
-            Self::AppleSpeech(model) => model.transcribe(&samples).map(|result| result.text),
+            Self::AppleSpeech(model) => model.transcribe(&samples).map(|result| result.text.into()),
         }
     }
 
@@ -142,29 +151,23 @@ impl Transcriber {
         match self {
             Self::Gguf(model) => {
                 pad_gguf_samples(&mut samples, model.model_id());
-                model
-                    .transcribe_segments(&samples)
-                    .map(|result| Transcript {
-                        text: result.text,
-                        segments: result
-                            .segments
-                            .into_iter()
-                            .map(|segment| TranscriptSegment {
-                                start_ms: segment.t0_ms,
-                                end_ms: segment.t1_ms,
-                                text: segment.text,
-                            })
-                            .collect(),
-                        words: result
-                            .words
-                            .into_iter()
-                            .map(|word| TranscriptSegment {
-                                start_ms: word.t0_ms,
-                                end_ms: word.t1_ms,
-                                text: word.text,
-                            })
-                            .collect(),
-                    })
+                model.transcribe_segments(&samples)
+            }
+            Self::AppleSpeech(model) => model.transcribe(&samples),
+        }
+    }
+
+    /// [`Self::transcribe_segments`] in `language` for this run only. Apple
+    /// Speech keeps the locale it was loaded with.
+    pub fn transcribe_segments_in(
+        &mut self,
+        mut samples: Vec<f32>,
+        language: &str,
+    ) -> Result<Transcript> {
+        match self {
+            Self::Gguf(model) => {
+                pad_gguf_samples(&mut samples, model.model_id());
+                model.transcribe_segments_in(&samples, language)
             }
             Self::AppleSpeech(model) => model.transcribe(&samples),
         }

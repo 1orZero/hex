@@ -544,7 +544,8 @@ impl LocalTranscriber {
             variant,
             "loaded local transcription model"
         );
-        let session = OfflineGgufSession::new(model)?;
+        let mut session = OfflineGgufSession::new(model)?;
+        session.limit_auto_languages(&definition, &selection.language);
         let mut transcriber = Self {
             session,
             selection: selection.clone(),
@@ -695,8 +696,14 @@ impl LocalTranscriber {
         if self.session.ran_recently() {
             return Ok(());
         }
+        let started = Instant::now();
         self.warm_on_silence()
-            .wrap_err("could not prewarm transcription model")
+            .wrap_err("could not prewarm transcription model")?;
+        tracing::info!(
+            prewarm_ms = started.elapsed().as_millis(),
+            "prewarmed idle local transcription model"
+        );
+        Ok(())
     }
 
     /// Transcribes a complete 16 kHz clip, padded as a dictation's clip is:
@@ -771,6 +778,20 @@ impl LocalTranscriber {
     ) -> Result<crate::transcription::transcript::Transcript> {
         crate::dictation::pad_for_parakeet(&mut samples);
         self.timed(&samples)
+    }
+
+    /// [`Self::transcribe_segments`] in `language` for this run only, on the
+    /// weights already loaded (Labs › Transcribe meetings again).
+    pub(crate) fn transcribe_segments_in(
+        &mut self,
+        samples: Vec<f32>,
+        language: &str,
+    ) -> Result<crate::transcription::transcript::Transcript> {
+        let hint = crate::transcription::models::language_hint(self.selection.model, language);
+        let saved = std::mem::replace(&mut self.options.language, hint);
+        let result = self.transcribe_segments(samples);
+        self.options.language = saved;
+        result
     }
 
     /// Text, segments, and words, in chunks the model takes whole.
@@ -972,6 +993,15 @@ impl LocalTranscriber {
     }
 
     pub fn transcribe(&mut self, samples: &[f32]) -> Result<String> {
+        self.transcribe_with_language(samples)
+            .map(|heard| heard.text)
+    }
+
+    /// [`Self::transcribe`] with the language the model reported hearing.
+    pub fn transcribe_with_language(
+        &mut self,
+        samples: &[f32],
+    ) -> Result<crate::transcription::Heard> {
         let run = |this: &mut Self| {
             this.session
                 .transcribe_chunked(samples, &this.options, this.max_audio_samples)
