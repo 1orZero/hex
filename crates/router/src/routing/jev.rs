@@ -25,13 +25,13 @@ use crate::model::{InteractionEvent, ScrawlBundle};
 /// The experiment that asks Jev (only read when `smartRouting` is on too).
 pub const JEV_ROUTING: &str = "jevRouting";
 
-/// Pinned: `jev-1.13` beat `jev-1.14` significantly across our 60-capture / 1,080-trial
-/// routing eval; re-evaluate before changing.
-pub const MODEL: &str = "jev-1.13";
+/// Pinned to Jev 1.16 (LTSafe). Upstream's 60-capture / 1,080-trial routing eval preferred
+/// `jev-1.13` over `jev-1.14`; `jev-1.16.0` has not been through it.
+pub const MODEL: &str = "jev-1.16.0";
 const ENDPOINT: &str = "https://opencode.ai/inference/systemone/v1/systemone";
 /// Cloudflare answers 403 (error 1010) to requests without a user agent.
 const USER_AGENT: &str = concat!("hex/", env!("CARGO_PKG_VERSION"));
-/// Dollars per million input tokens (`jev-1.13`).
+/// Dollars per million input tokens (`jev-1.16.0` standard rate).
 const PRICE_PER_M: f64 = 0.042;
 /// The whole HTTPS round trip, connecting included.
 const TIMEOUT: Duration = Duration::from_secs(3);
@@ -1925,7 +1925,7 @@ mod tests {
     fn reply(target: &str, confidence: f64, fits: f64, probabilities: Value) {
         REPLY.with(|r| {
             *r.borrow_mut() = Some(json!({
-                "model": "jev-1.13.0",
+                "model": "jev-1.16.0",
                 "answers": {
                     "target": {"type": "choice", "choice": target, "confidence": confidence,
                                "probabilities": probabilities},
@@ -1994,7 +1994,7 @@ mod tests {
         assert_eq!(record.by, "jev");
         assert_eq!(record.target.as_ref().unwrap().title, "HEX");
         assert_eq!(record.input_tokens, Some(1234));
-        assert_eq!(record.model.as_deref(), Some("jev-1.13.0"));
+        assert_eq!(record.model.as_deref(), Some("jev-1.16.0"));
     }
 
     #[test]

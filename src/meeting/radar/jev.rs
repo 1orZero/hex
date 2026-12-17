@@ -12,14 +12,14 @@ use serde_json::{Value, json};
 use super::JevCheck;
 
 const JEV_ENDPOINT: &str = "https://opencode.ai/inference/systemone/v1/systemone";
-const JEV_MODEL: &str = "jev-1.13";
+const JEV_MODEL: &str = "jev-1.16.0";
 const JEV_USER_AGENT: &str = concat!("hex/", env!("CARGO_PKG_VERSION"));
 const JEV_TIMEOUT: Duration = Duration::from_secs(3);
 const JEV_MENTION_THRESHOLD: f64 = 0.78;
 const JEV_CHOICE_THRESHOLD: f64 = 0.60;
 const KEY_CACHE_TTL: Duration = Duration::from_secs(300);
 
-/// Builds the System One (`jev-1.13`) JSON request body for `check`.
+/// Builds the System One (`jev-1.16.0`) JSON request body for `check`.
 pub(crate) fn jev_request_body(check: &JevCheck) -> Vec<u8> {
     let mut questions = serde_json::Map::new();
     questions.insert(

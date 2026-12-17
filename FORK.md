@@ -21,13 +21,15 @@ Dropline"), the Output pane's switches (see "Output switches"), continued dictat
 code unchanged. The exceptions are the live text hooks, which every OS compiles but which change behavior
 only on macOS (`fork::enabled()` is false elsewhere), `Cargo.toml`'s transcribe.cpp source, which every OS
 builds but which changes nothing without a Kiita GGUF (`nix/package.nix` pins the same commit for the Linux
-Nix package), and the visibility of `WordTiming` and `History.io`, which changes no behavior. The `clean_summary` cut in `src/meeting/notes.rs` and the
+Nix package), the visibility of `WordTiming` and `History.io`, which changes no behavior, and the Jev model ID, which every OS uses. The `clean_summary` cut in `src/meeting/notes.rs` and the
 `keep_across` hook in `src/meeting/transcript.rs` are upstream fixes carried before a release has
 them, not features.
 
 | Upstream file | Hook | Purpose |
 | --- | --- | --- |
 | `src/main.rs` | `mod fork;` (macOS) after `mod feedback;` | Compiles the fork module. |
+| `src/meeting/radar/jev.rs`, `src/meeting/radar_tests.rs` | `JEV_MODEL` is `"jev-1.16.0"` (upstream: `"jev-1.13"`), and the test's expected `model` with it (1 line each) | Meeting radar asks Jev 1.16, the first LTSafe Jev. |
+| `crates/router/src/routing/jev.rs` | `MODEL` is `"jev-1.16.0"` (upstream: `"jev-1.13"`), with its doc comment, `PRICE_PER_M`'s comment, and the test reply's `model` (6 lines) | Annotate's Jev routing asks Jev 1.16. Upstream's routing eval preferred 1.13 over 1.14; 1.16 has not been through it. |
 | `src/parakeet.rs` | `InferenceJob.dropline` field; `fork::dropline::job(&samples, submitted_at)` after `let copied = …;` in the submit path (v3.8.1 moved `diagnostics::persist` after inference starts); `fork::dropline::wait(job.dropline, job.transcript)` in `run_inference_worker` | The dictation-finish point: takes the clip for Dropline and picks Dropline's text or the local one. |
 | `src/parakeet.rs` | `InferenceJob.transcript: crate::fork::dropline::Local` in place of `PendingTranscript` (and `PendingTranscript` dropped from the `transcription::engine` import); `crate::fork::dropline::local(&dropline, engine, stream, pause_chunks, samples, offline)` in place of `engine.finish_with_chunks(stream, pause_chunks, samples, offline)` in the submit path | While Dropline takes the clip, the local model transcribes it only after Dropline fails. Without Dropline, or with a live stream, the engine starts it at once as upstream does. |
 | `src/dictation.rs` | `begin_stream`: `#[cfg(target_os = "macos")] if self.fork_dropline_live() { return; }` at the top (4 lines); `#[cfg(target_os = "macos")] #[path = "fork/dropline/live.rs"] mod fork_dropline_live;` at the end of the file (4 lines) | While Dropline is selected a hotkey capture opens no local stream and shows no live text. |
