@@ -278,7 +278,7 @@ fn jev_payload_and_response_parser_gate_on_calibrated_probabilities() {
     };
     let body = jev_request_body(&single);
     let parsed_req: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(parsed_req["model"], "jev-1.13");
+    assert_eq!(parsed_req["model"], "jev-1.16.0");
     assert!(parsed_req["questions"]["which_term"].is_null());
 
     assert_eq!(
