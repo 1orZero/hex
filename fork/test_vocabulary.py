@@ -90,7 +90,7 @@ class VocabularySettingsTest(unittest.TestCase):
     def test_prompt_models_ignore_the_boost(self):
         proc, _ = self.run_script("plan", "off", model="qa-qwen3_asr", vocabulary="prompt")
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(json.loads(proc.stdout)["front_rule"], {"unit": "characters", "limit": 1000})
+        self.assertEqual(json.loads(proc.stdout)["front_rule"], {"unit": "characters", "limit": 500})
 
     def test_plan_and_apply_exclude_only_the_named_foreground_apps(self):
         history = [

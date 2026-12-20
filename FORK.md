@@ -529,8 +529,8 @@ Hex must be running; otherwise the notification says so.
 
 ### Nightly vocabulary upkeep
 
-Transcription reads only the front of the vocabulary: Qwen3-ASR and QwenCleo the first terms that
-fit 1,000 characters (Whisper 500), Parakeet the first 64 terms unless `vocabulary_boost` is `off`
+Transcription reads only the front of the vocabulary: Whisper, Qwen3-ASR, and QwenCleo the first terms that
+fit 500 characters (one shared budget since v3.9.0), Parakeet the first 64 terms unless `vocabulary_boost` is `off`
 (`src/dictation/vocabulary.rs`). The rest still serves rewriting and search. The 22:00 automation
 runs `fork/vocabulary.py` from `~/.hex-fork/repo` before `fork/daily.sh` to keep the most used terms in front
 and to add new ones; `fork/daily.sh` then copies the result to the iPhone (see "The Mac's vocabulary on
