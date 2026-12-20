@@ -5,14 +5,15 @@
 
 use rune::{El, Tx, col};
 
-use super::Ui;
-use super::controls::{CardRow, METRICS, Paint, card, setting_row, toggle_row};
 use crate::fork::jev::{JEV, has_jev, with_jev, without_jev};
 use crate::fork::screen_text;
+use crate::rune_ui::Ui;
+use crate::rune_ui::controls::{CardRow, METRICS, Paint, card, setting_row, toggle_row};
 
+#[path = "fork_output/jev_key.rs"]
 mod jev_key;
 
-pub(super) fn section(ui: &Ui, p: Paint) -> El {
+pub(in crate::rune_ui) fn section(ui: &Ui, p: Paint) -> El {
     let rows: Vec<CardRow> = vec![
         screen_text_row(ui, p).into(),
         jev_row(ui, p).into(),
@@ -91,6 +92,6 @@ fn jev_row(ui: &Ui, p: Paint) -> El {
 }
 
 /// The Jev key's recorder, on every poll.
-pub(super) fn poll(ui: &mut Ui, tx: &mut Tx) -> bool {
+pub(in crate::rune_ui) fn poll(ui: &mut Ui, tx: &mut Tx) -> bool {
     jev_key::poll(ui, tx)
 }

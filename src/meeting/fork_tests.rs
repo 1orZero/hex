@@ -278,6 +278,7 @@ fn a_dropline_meeting_through_the_wav_writer_keeps_times_sources_and_order() {
         position: 0,
         sample_rate: RATE,
         samples: samples.to_vec(),
+        resumed: false,
     };
     let step = RATE as usize / 100;
     let mut system_done = 0_u64;

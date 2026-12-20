@@ -3,7 +3,7 @@
 
 Transcription reads only the front of the vocabulary (src/dictation/vocabulary.rs): Parakeet biases
 toward the first 64 terms unless vocabulary_boost is off, and Whisper reads the first terms that fit
-500 characters joined by ", ", and Qwen3-ASR and QwenCleo 1,000. The rest still serves rewriting and
+500 characters joined by ", " (Qwen3-ASR and QwenCleo share that budget; a Kiita import reads 400). The rest still serves rewriting and
 search. Each night the automation lists the new dictations, picks up to 5 new terms, and runs
 apply, which adds them and ranks the vocabulary:
 
@@ -55,6 +55,8 @@ SETTINGS = os.path.join(
 )
 
 PARAKEET_TERMS = 64
+PROMPT_CHARS = 500
+KIITA_CHARS = 400  # src/fork/kiita.rs PROMPT_CHARS
 DEFAULT_BOOST = "normal"
 MAX_ADDS = 5
 MAX_CHARS = 64
@@ -129,8 +131,8 @@ def mention(term):
 def front_rule(model, biasing):
     """How much of the list the selected model reads; None when transcription reads none of it."""
     if model["vocabulary"] == "prompt":
-        qwen = "qwen" in f"{model['id']} {model['name']}".lower()
-        return {"unit": "characters", "limit": 1_000 if qwen else 500}
+        kiita = "kiita" in f"{model['id']} {model['name']}".lower()
+        return {"unit": "characters", "limit": KIITA_CHARS if kiita else PROMPT_CHARS}
     if model["vocabulary"] == "bias" and biasing:
         return {"unit": "terms", "limit": PARAKEET_TERMS}
     return None

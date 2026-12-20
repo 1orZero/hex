@@ -187,6 +187,11 @@ fn a_recording_has_no_marks_and_copies_its_movie() {
     // An export already under way, so the test's ⌘C reaches no clipboard.
     editor.exporting = Some((Pressed::Save, 0.4));
     let mut tx = Tx::default();
+    for playing in [false, true] {
+        editor.clip.as_mut().unwrap().playing = playing;
+        assert!(!on_key(&mut editor, &key(Key::Text("a".into())), &mut tx));
+        assert_eq!(editor.tool, Tool::Pen);
+    }
     assert!(
         on_key(&mut editor, &key(Key::Command('c')), &mut tx),
         "⌘C copies the movie"
@@ -334,6 +339,23 @@ fn the_shot_fits_the_display_and_never_grows_past_its_points() {
     );
 }
 
+#[test]
+fn one_pixel_strips_keep_a_centered_nonempty_canvas() {
+    let screen = [960.0, 640.0];
+    let room_w = screen[0] - 2.0 * (MARGIN + PAD);
+    let room_h = screen[1] - 2.0 * (MARGIN + PAD) - CHIP_H - 2.0 * GAP;
+    for (size, expected) in [
+        ([4096, 1], [room_w, 1.0]),
+        ([1, 4096], [1.0, room_h]),
+        ([1, 1], [1.0, 1.0]),
+    ] {
+        let layout = Editor::still(shot(size, 2.0), screen).layout();
+        let [x, _, w, h] = layout.image;
+        assert_eq!([w, h], expected, "{size:?}");
+        assert_eq!(x, ((layout.panel[2] - w) * 0.5).round(), "{size:?}");
+    }
+}
+
 /// A small crop grows to twice its native points so it's readable and
 /// annotatable, and still never spills out of the room a big shot is
 /// shrunk into.
@@ -393,15 +415,15 @@ fn a_decoded_shot_waits_for_the_flight_to_land() {
     );
 }
 
-/// Every accessibility node keyed `key` under `node`.
-fn a11y_node(node: &serde_json::Value, key: &str) -> Option<serde_json::Value> {
-    if node["key"].as_str() == Some(key) {
+/// First matching accessibility node in the editor.
+fn a11y_node(node: &serde_json::Value, field: &str, value: &str) -> Option<serde_json::Value> {
+    if node[field].as_str() == Some(value) {
         return Some(node.clone());
     }
     node["children"]
         .as_array()?
         .iter()
-        .find_map(|child| a11y_node(child, key))
+        .find_map(|child| a11y_node(child, field, value))
 }
 
 /// Undo and Redo are visible buttons, disabled until their stack has a
@@ -421,13 +443,17 @@ fn the_toolbar_offers_undo_and_redo_once_they_can_act() {
     rt.frame(0.0);
     let find = |rt: &rune::Runtime<Editor>, key: &str| {
         let tree = rt.accessibility_json();
-        a11y_node(&tree, key).unwrap_or_else(|| panic!("no {key}; {:?}", rt.find(key)))
+        a11y_node(&tree, "key", key).unwrap_or_else(|| panic!("no {key}; {:?}", rt.find(key)))
     };
     let disabled = |node: &serde_json::Value| {
         node["states"]
             .as_array()
             .is_some_and(|states| states.iter().any(|state| state == "disabled"))
     };
+    let tree = rt.accessibility_json();
+    for label in [tr("Save"), tr("Export")] {
+        assert!(a11y_node(&tree, "name", label).is_none());
+    }
     let undo = find(&rt, "undo");
     let redo = find(&rt, "redo");
     assert_eq!(undo["name"], tr("Undo"));
@@ -498,6 +524,38 @@ fn drags_on_the_shot_draw_each_tool() {
     editor.draw(Phase::Down, [70.0, 70.0]);
     editor.draw(Phase::Up, [70.0, 70.0]);
     assert_eq!(editor.crop, None, "a click clears the crop");
+}
+
+#[test]
+fn redaction_covers_the_live_drag_and_the_final_release() {
+    let mut editor = Editor::still(shot([800, 600], 2.0), [1470.0, 956.0]);
+    editor.pick(Tool::Redact);
+    editor.draw(Phase::Down, [300.2, 180.1]);
+    editor.draw(Phase::Move, [100.4, 120.2]);
+
+    // Copying mid-drag must include the visible mask without committing it.
+    assert_eq!(
+        editor.export_marks()[0].redaction(),
+        Some([100.0, 120.0, 301.0, 181.0])
+    );
+    assert!(editor.marks.is_empty());
+
+    editor.draw(Phase::Up, [90.4, 110.2]);
+    assert_eq!(
+        editor.marks[0].redaction(),
+        Some([90.0, 110.0, 301.0, 181.0])
+    );
+    assert_eq!(editor.export_marks(), editor.marks);
+    editor.undo();
+    assert!(editor.marks.is_empty());
+    editor.redo();
+    assert_eq!(editor.marks.len(), 1);
+
+    for to in [[40.0, 40.0], [120.0, 42.0], [42.0, 120.0]] {
+        editor.draw(Phase::Down, [40.0, 40.0]);
+        editor.draw(Phase::Up, to);
+    }
+    assert_eq!(editor.marks.len(), 1, "clicks and slivers leave no mask");
 }
 
 #[test]
@@ -645,10 +703,16 @@ fn an_export_draws_the_marks_over_the_shot() {
         rgba: shot.rgba.clone(),
         size: shot.size,
         scale: 2.0,
-        marks: vec![Mark::Box {
-            from: [100.0, 100.0],
-            to: [300.0, 200.0],
-        }],
+        marks: vec![
+            Mark::Box {
+                from: [100.0, 100.0],
+                to: [300.0, 200.0],
+            },
+            Mark::Redact {
+                from: [120.0, 90.0],
+                to: [160.0, 130.0],
+            },
+        ],
         crop: Some([50.0, 50.0, 300.0, 200.0]),
     };
     let rgba = export
@@ -660,6 +724,7 @@ fn an_export_draws_the_marks_over_the_shot() {
     // The box's top edge, at crop (150, 50) = shot (200, 100).
     let red = at(150, 50);
     assert!(red[0] > 180 && red[1] < 90, "{red:?}");
+    assert_eq!(at(90, 50), [0, 0, 0, 255], "mask covers the box too");
     for (x, y) in [(5, 5), (290, 190), (150, 100)] {
         let (a, b) = (at(x, y), shot_at(x + 50, y + 50));
         assert!(
@@ -824,7 +889,7 @@ fn key(key: Key) -> KeyEvent {
 /// The editor over a 960 × 640 display: a 1440 × 900 shot at 2× with an
 /// arrow, a box, text, and a crop, then with the Send to… list open, then
 /// with words said over it while a dictation still records, then a tiny
-/// 60 × 30 crop grown to twice its points, against
+/// 60 × 30 crop grown to twice its points and a one-pixel strip, against
 /// `tests/golden/screenshot-editor-*.png`. `HEX_UPDATE_GOLDENS=1` rewrites
 /// them and `HEX_GOLDEN_RENDERS` also writes them there. Without a GPU
 /// adapter it skips. Checked on Linux only, like every golden.
@@ -845,6 +910,7 @@ fn editor_goldens() {
         ("trim", false, false, true),
         ("failed", false, false, false),
         ("small", false, false, false),
+        ("strip", false, false, false),
     ] {
         for dark in [false, true] {
             let theme = if dark { "dark" } else { "light" };
@@ -863,6 +929,12 @@ fn editor_goldens() {
                 Mark::Text {
                     at: [1096.0, 750.0],
                     text: "Too tight".into(),
+                },
+                // A solid block over the shot's white window, where the
+                // fill has to read against what it hides.
+                Mark::Redact {
+                    from: [380.0, 590.0],
+                    to: [700.0, 650.0],
                 },
             ];
             editor.crop = Some([160.0, 120.0, 1180.0, 720.0]);
@@ -885,7 +957,10 @@ fn editor_goldens() {
                 editor.tool = Tool::Crop;
                 editor.crop = Some([6.0, 3.0, 48.0, 24.0]);
             }
-            if !trim {
+            // Fitting the width would round the strip's height to zero.
+            if name.starts_with("screenshot-editor-strip") {
+                editor = Editor::still(shot([4096, 1], 2.0), SCREEN);
+            } else if !trim {
                 // One step of history, as drawing the marks leaves it: Undo
                 // lights and Redo stays grey.
                 let before = editor.snapshot();

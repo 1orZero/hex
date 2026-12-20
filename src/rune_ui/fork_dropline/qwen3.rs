@@ -8,10 +8,10 @@ use std::sync::Arc;
 use rune::{El, TextEdit, col, edit_access, row, text};
 use rune_kit::{Button, ButtonVariant, TextInput};
 
-use super::super::controls::{ButtonKind, Paint, PushSize, button, status_dot};
-use super::super::{Ui, picker};
 use super::macos::{Outcome, fallback_line, line, name};
 use crate::fork::qwen3::{self as service, DEFAULT_HOST, Model, PROVIDER_NAME, Provider};
+use crate::rune_ui::controls::{ButtonKind, Paint, PushSize, button, status_dot};
+use crate::rune_ui::{Ui, picker};
 
 /// The add form and the service's pending actions.
 #[derive(Default)]
@@ -80,7 +80,7 @@ impl Form {
 /// The service's place in the section: the saved service, its form, or the
 /// row that starts the form.
 pub(super) fn body(ui: &Ui, p: Paint) -> El {
-    let form = &ui.fork_dropline.qwen3;
+    let form = &ui.picker.fork_dropline.qwen3;
     let main = match service::provider() {
         Some(provider) => provider_row(ui, p, &provider),
         None if form.adding => form_view(ui, p),
@@ -106,7 +106,7 @@ fn add_row(p: Paint) -> El {
             "新增…",
             ButtonKind::Secondary,
             |ui: &mut Ui, _| {
-                ui.fork_dropline.qwen3 = Form {
+                ui.picker.fork_dropline.qwen3 = Form {
                     adding: true,
                     host: TextEdit::new(DEFAULT_HOST.to_owned()),
                     ..Form::default()
@@ -116,7 +116,7 @@ fn add_row(p: Paint) -> El {
 }
 
 fn form_view(ui: &Ui, p: Paint) -> El {
-    let form = &ui.fork_dropline.qwen3;
+    let form = &ui.picker.fork_dropline.qwen3;
     let saving = form.saving();
     let field = |key: &str, label: &str, input: El| {
         row()
@@ -135,14 +135,18 @@ fn form_view(ui: &Ui, p: Paint) -> El {
     let host = TextInput::new(&form.host)
         .placeholder(DEFAULT_HOST)
         .width(None)
-        .on_edit(edit_access(|ui: &mut Ui| &mut ui.fork_dropline.qwen3.host))
+        .on_edit(edit_access(|ui: &mut Ui| {
+            &mut ui.picker.fork_dropline.qwen3.host
+        }))
         .build(p.k)
         .key("fork-qwen3-host");
     let key = TextInput::new(&form.key)
         .secure()
         .placeholder("sk-…")
         .width(None)
-        .on_edit(edit_access(|ui: &mut Ui| &mut ui.fork_dropline.qwen3.key))
+        .on_edit(edit_access(|ui: &mut Ui| {
+            &mut ui.picker.fork_dropline.qwen3.key
+        }))
         .on_submit(|ui: &mut Ui, _| save(ui))
         .build(p.k)
         .key("fork-qwen3-key");
@@ -159,7 +163,7 @@ fn form_view(ui: &Ui, p: Paint) -> El {
     let save_button = Button::new(if saving { "驗證中…" } else { "儲存" })
         .variant(ButtonVariant::Contrast)
         .disabled(saving)
-        .on_press_tx(|ui: &mut Ui, _| save(ui))
+        .on_press(|ui: &mut Ui| save(ui))
         .build_push(p.k)
         .key("fork-qwen3-save");
     view.child(
@@ -172,7 +176,7 @@ fn form_view(ui: &Ui, p: Paint) -> El {
                 Button::new("取消")
                     .variant(ButtonVariant::Neutral)
                     .disabled(saving)
-                    .on_press_tx(|ui: &mut Ui, _| ui.fork_dropline.qwen3 = Form::default())
+                    .on_press(|ui: &mut Ui| ui.picker.fork_dropline.qwen3 = Form::default())
                     .build_push(p.k)
                     .key("fork-qwen3-cancel"),
             )
@@ -183,11 +187,11 @@ fn form_view(ui: &Ui, p: Paint) -> El {
 /// Checks the host and key with one read of DashScope's models list, off the
 /// UI thread; the service is saved only when it works.
 fn save(ui: &mut Ui) {
-    if !ui.live() || ui.fork_dropline.qwen3.saving() {
+    if !ui.live() || ui.picker.fork_dropline.qwen3.saving() {
         return;
     }
-    let host = ui.fork_dropline.qwen3.host.text.clone();
-    let key = ui.fork_dropline.qwen3.key.text.clone();
+    let host = ui.picker.fork_dropline.qwen3.host.text.clone();
+    let key = ui.picker.fork_dropline.qwen3.key.text.clone();
     let outcome: Outcome = Arc::default();
     let waker = ui.modes.waker.clone();
     let result = outcome.clone();
@@ -200,7 +204,7 @@ fn save(ui: &mut Ui) {
                 waker();
             }
         });
-    let form = &mut ui.fork_dropline.qwen3;
+    let form = &mut ui.picker.fork_dropline.qwen3;
     form.error = None;
     form.reported = false;
     match started {
@@ -210,7 +214,7 @@ fn save(ui: &mut Ui) {
 }
 
 fn provider_row(ui: &Ui, p: Paint, provider: &Provider) -> El {
-    let form = &ui.fork_dropline.qwen3;
+    let form = &ui.picker.fork_dropline.qwen3;
     let delete = if form.confirm_delete {
         button(
             p,
@@ -222,7 +226,7 @@ fn provider_row(ui: &Ui, p: Paint, provider: &Provider) -> El {
     } else {
         Button::new("刪除")
             .variant(ButtonVariant::Ghost)
-            .on_press_tx(|ui: &mut Ui, _| ui.fork_dropline.qwen3.confirm_delete = true)
+            .on_press(|ui: &mut Ui| ui.picker.fork_dropline.qwen3.confirm_delete = true)
             .build_small_push(p.k)
             .key("fork-qwen3-delete")
     };
@@ -268,8 +272,8 @@ fn settings_button(p: Paint, open: bool, busy: bool) -> El {
     Button::new(if open { "收起" } else { "設定" })
         .variant(ButtonVariant::Neutral)
         .disabled(busy)
-        .on_press_tx(|ui: &mut Ui, _| {
-            let form = &mut ui.fork_dropline.qwen3;
+        .on_press(|ui: &mut Ui| {
+            let form = &mut ui.picker.fork_dropline.qwen3;
             form.confirm_delete = false;
             form.settings = match form.settings {
                 Some(_) => None,
@@ -320,7 +324,7 @@ fn model_row(ui: &Ui, p: Paint, provider: &Provider, model: Model) -> El {
     } else {
         Button::new("使用")
             .variant(ButtonVariant::Neutral)
-            .on_press_tx(move |ui: &mut Ui, _| use_model(ui, model))
+            .on_press(move |ui: &mut Ui| use_model(ui, model))
             .build_small_push(p.k)
             .key(format!("fork-qwen-use-{key}"))
     };
@@ -342,10 +346,10 @@ fn use_model(ui: &mut Ui, model: Model) {
     }
     match service::select_model(model) {
         Ok(()) => {
-            ui.fork_dropline.qwen3 = Form::default();
+            ui.picker.fork_dropline.qwen3 = Form::default();
             picker::close(ui);
         }
-        Err(error) => ui.fork_dropline.qwen3.error = Some(error),
+        Err(error) => ui.picker.fork_dropline.qwen3.error = Some(error),
     }
 }
 
@@ -354,9 +358,9 @@ fn delete(ui: &mut Ui) {
         return;
     }
     let deleted = service::delete();
-    ui.fork_dropline.qwen3 = Form::default();
+    ui.picker.fork_dropline.qwen3 = Form::default();
     if let Err(error) = deleted {
-        ui.fork_dropline.qwen3.error = Some(error);
+        ui.picker.fork_dropline.qwen3.error = Some(error);
     }
 }
 

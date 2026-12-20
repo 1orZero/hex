@@ -7,10 +7,10 @@ use std::sync::Arc;
 use rune::{El, TextEdit, col, edit_access, row, text};
 use rune_kit::{Button, ButtonVariant, TextInput};
 
-use super::super::Ui;
-use super::super::controls::{Paint, PushSize, pressable_row, row_switch, segmented};
 use super::macos::{Outcome, line};
 use crate::fork::qwen3::{self as service, DEFAULT_HOST, Language, Model, Provider, Settings};
+use crate::rune_ui::Ui;
+use crate::rune_ui::controls::{Paint, PushSize, pressable_row, row_switch, segmented};
 
 /// The panel's text fields and the host check it runs.
 #[derive(Default)]
@@ -70,7 +70,7 @@ impl Panel {
 }
 
 pub(super) fn view(ui: &Ui, p: Paint, provider: &Provider) -> El {
-    let Some(panel) = &ui.fork_dropline.qwen3.settings else {
+    let Some(panel) = &ui.picker.fork_dropline.qwen3.settings else {
         return col().key("fork-qwen-settings-panel");
     };
     let settings = &provider.settings;
@@ -219,7 +219,7 @@ fn host_row(p: Paint, provider: &Provider, panel: &Panel) -> El {
             Button::new(if checking { "驗證中…" } else { "儲存" })
                 .variant(ButtonVariant::Neutral)
                 .disabled(checking)
-                .on_press_tx(|ui: &mut Ui, _| save_host(ui))
+                .on_press(|ui: &mut Ui| save_host(ui))
                 .build_small_push(p.k)
                 .key("fork-qwen-host-save"),
         );
@@ -232,7 +232,8 @@ fn count(settings: &Settings) -> usize {
 }
 
 fn panel_mut(ui: &mut Ui) -> &mut Panel {
-    ui.fork_dropline
+    ui.picker
+        .fork_dropline
         .qwen3
         .settings
         .get_or_insert_with(Panel::default)
@@ -246,7 +247,7 @@ fn apply(ui: &mut Ui, change: impl FnOnce(&mut Settings)) {
     let mut settings = service::settings();
     change(&mut settings);
     let saved = service::set_settings(settings);
-    ui.fork_dropline.qwen3.error = saved.err();
+    ui.picker.fork_dropline.qwen3.error = saved.err();
 }
 
 fn super_words_changed(ui: &mut Ui) {

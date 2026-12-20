@@ -22,7 +22,7 @@ fn recording(hotkeys: &Hotkeys, programmatic: bool, now: CaptureInstant) -> Reco
         Shortcut::Second => hotkeys.second.as_ref(),
         Shortcut::CapsLock => Some(&hotkeys.caps_lock),
         Shortcut::Extra(index) => hotkeys.extra.get(index).and_then(Option::as_ref),
-        Shortcut::Raw => None,
+        Shortcut::Raw | Shortcut::Translate => None,
     };
     match machine {
         Some(machine) if !active.raw && machine.is_recording() => Recording::Hotkey {

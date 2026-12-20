@@ -286,8 +286,8 @@ fn model_row(ui: &Ui, p: Paint, entry: &Entry) -> El {
     }
     actions = actions.child(match &entry.state {
         #[cfg(target_os = "macos")]
-        State::InUse if crate::rune_ui::fork_dropline::local_is_fallback(ui) => {
-            crate::rune_ui::fork_dropline::fallback_badge(p)
+        State::InUse if super::fork_dropline::local_is_fallback(ui) => {
+            super::fork_dropline::fallback_badge(p)
         }
         State::InUse => facts::in_use(p),
         State::Preparing { .. } => row()
@@ -340,7 +340,7 @@ fn delete_button(ui: &Ui, p: Paint, entry: &Entry, free: bool) -> Option<El> {
         return Some(
             rune_kit::Button::new(tr("Forget"))
                 .variant(ButtonVariant::Ghost)
-                .on_press_tx(move |ui: &mut Ui, _| delete(ui, id))
+                .on_press(move |ui: &mut Ui| delete(ui, id))
                 .build_small_push(p.k)
                 .key("delete-model"),
         );

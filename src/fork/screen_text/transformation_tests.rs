@@ -44,6 +44,7 @@ fn transformed(context: ContextSnapshot) -> serde_json::Value {
         trust_file: Some(root.join("transform-trust.json")),
         generation: 0,
         loaded: None,
+        retry: Retry::default(),
         status: StatusSnapshot::default(),
     };
     worker.reload();
