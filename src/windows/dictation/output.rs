@@ -47,11 +47,11 @@ impl OutputAdapter for WindowsOutputAdapter<'_> {
                     .paste(text, self.terminal_paste, self.return_to, standalone)
                     .map_err(|error| format!("{error:#}"))?;
                 if pasted == Paste::Sent && send {
-                    paster
+                    let sent = paster
                         .press_return()
                         .map_err(|error| format!("{error:#}"))?;
                     Ok(InsertResult {
-                        sent: true,
+                        sent,
                         copied: false,
                     })
                 } else {
@@ -91,6 +91,8 @@ pub(super) fn process_dictation_job(
     };
     let inference_started = Instant::now();
     let mut transcription_model = None;
+    let mut heard_language = None;
+    let mut ocr_prompt = None;
     let transcription = job.transcript.wait().map(|transcribed| {
         tracing::info!(
             source = transcribed.source.label(),
@@ -99,11 +101,14 @@ pub(super) fn process_dictation_job(
             "transcribed Windows dictation"
         );
         transcription_model = transcribed.model;
+        heard_language = transcribed.language;
+        ocr_prompt = transcribed.ocr_prompt;
         transcribed.text
     });
     let inference_ms = inference_started.elapsed().as_millis() as u64;
     let mut context = job.context.finish();
     context.transcription_model = transcription_model;
+    context.heard_language = heard_language;
     let mut copied = false;
     let mut stop_phrase_only = false;
     let result = transcription.and_then(|raw_text| {
@@ -139,6 +144,7 @@ pub(super) fn process_dictation_job(
             target,
             raw_text,
             text: processed.text,
+            ocr_prompt,
             nothing: processed.nothing,
             application: context.application,
             bundle_name: None,

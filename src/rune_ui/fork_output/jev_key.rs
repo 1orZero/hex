@@ -106,7 +106,7 @@ fn keys_button(ui: &Ui, p: Paint, capture: Capture, binding: &HotkeyBinding) -> 
         Capture::Idle => Face::Shortcut { saved: false },
     };
     let content = match face {
-        Face::Listening(_) => s::recorder_face(p, face, true).key("face"),
+        Face::Listening(_) => s::recorder_face(p, face, true, None).key("face"),
         Face::Shortcut { saved } => {
             let caps = s::shortcut_caps(binding, false);
             let keys = key_tray(

@@ -219,7 +219,7 @@ fn host_row(p: Paint, provider: &Provider, panel: &Panel) -> El {
             Button::new(if checking { "驗證中…" } else { "儲存" })
                 .variant(ButtonVariant::Neutral)
                 .disabled(checking)
-                .on_press_tx(|ui: &mut Ui, _| save_host(ui))
+                .on_press(|ui: &mut Ui| save_host(ui))
                 .build_small_push(p.k)
                 .key("fork-qwen-host-save"),
         );

@@ -394,7 +394,7 @@ mod macos {
         let save_button = Button::new(if saving { "驗證中…" } else { "儲存" })
             .variant(ButtonVariant::Contrast)
             .disabled(saving)
-            .on_press_tx(|ui: &mut Ui, _| save(ui))
+            .on_press(|ui: &mut Ui| save(ui))
             .build_push(p.k)
             .key("fork-dropline-save");
         view.child(
@@ -407,7 +407,7 @@ mod macos {
                     Button::new("取消")
                         .variant(ButtonVariant::Neutral)
                         .disabled(saving)
-                        .on_press_tx(|ui: &mut Ui, _| ui.fork_dropline = Form::default())
+                        .on_press(|ui: &mut Ui| ui.fork_dropline = Form::default())
                         .build_push(p.k)
                         .key("fork-dropline-cancel"),
                 )
@@ -481,7 +481,7 @@ mod macos {
         } else {
             Button::new("刪除")
                 .variant(ButtonVariant::Ghost)
-                .on_press_tx(|ui: &mut Ui, _| ui.fork_dropline.confirm_delete = true)
+                .on_press(|ui: &mut Ui| ui.fork_dropline.confirm_delete = true)
                 .build_small_push(p.k)
                 .key("fork-dropline-delete")
         };
@@ -501,7 +501,7 @@ mod macos {
         } else {
             Button::new("使用")
                 .variant(ButtonVariant::Neutral)
-                .on_press_tx(|ui: &mut Ui, _| use_dropline(ui))
+                .on_press(|ui: &mut Ui| use_dropline(ui))
                 .build_small_push(p.k)
                 .key("fork-dropline-use")
         };

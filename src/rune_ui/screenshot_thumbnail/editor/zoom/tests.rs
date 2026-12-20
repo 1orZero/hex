@@ -469,6 +469,16 @@ fn a_shot_whose_card_is_gone_fades_where_it_is() {
             .is_some_and(|zoom| zoom.gone)
     );
     assert_eq!(home(id), None);
+
+    // The stack can still own a lease for a retired card. A fade with no
+    // return target must complete the same handoff as a landing.
+    let guard = Arc::new(());
+    let weak = Arc::downgrade(&guard);
+    driver.sides.cards.editor_leases.insert(id, guard);
+    for _ in 0..120 {
+        driver.step(1.0 / 60.0);
+    }
+    assert!(weak.upgrade().is_none());
 }
 
 #[test]
@@ -671,8 +681,8 @@ fn render(gpu: &rune::render::Gpu, out: &std::path::Path, hz: u32) {
         ),
         editor: offscreen::runtime(new_editor(), super::super::view::view, size, env, text()),
     };
-    rendered.cards.transparent = true;
-    rendered.editor.transparent = true;
+    rendered.cards.set_transparent(true);
+    rendered.editor.set_transparent(true);
     let mut driver = Driver::new(rendered);
     let mut cards_paint = offscreen::renderer(&gpu.device);
     let mut editor_paint = offscreen::renderer(&gpu.device);

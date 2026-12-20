@@ -303,6 +303,7 @@ mod tests {
             kind: HistoryKind::Dictation,
             raw_text: raw.into(),
             final_text: text.into(),
+            ocr_prompt: None,
             application: Some("qa-TextEdit".into()),
             processing: None,
             audio_ms,

@@ -411,6 +411,8 @@ fn answer(
             Ok(Transcribed {
                 model: None,
                 text,
+                language: None,
+                ocr_prompt: None,
                 source: Source::Offline,
                 finish_ms,
             })
@@ -688,7 +690,10 @@ mod tests {
         assert_eq!(history_model(submitted).as_deref(), Some(NAME));
         // The engine is idle: a local run started now would have counted.
         engine
-            .foreground(vec![], Box::new(|_, _| Ok(String::new())))
+            .foreground(
+                vec![],
+                Box::new(|_, _| Ok(crate::transcription::transcript::Heard::default())),
+            )
             .unwrap()
             .wait()
             .unwrap();
@@ -768,7 +773,10 @@ mod tests {
             Some(Model::Qwen3.title())
         );
         engine
-            .foreground(vec![], Box::new(|_, _| Ok(String::new())))
+            .foreground(
+                vec![],
+                Box::new(|_, _| Ok(crate::transcription::transcript::Heard::default())),
+            )
             .unwrap()
             .wait()
             .unwrap();

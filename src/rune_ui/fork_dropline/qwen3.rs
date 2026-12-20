@@ -159,7 +159,7 @@ fn form_view(ui: &Ui, p: Paint) -> El {
     let save_button = Button::new(if saving { "驗證中…" } else { "儲存" })
         .variant(ButtonVariant::Contrast)
         .disabled(saving)
-        .on_press_tx(|ui: &mut Ui, _| save(ui))
+        .on_press(|ui: &mut Ui| save(ui))
         .build_push(p.k)
         .key("fork-qwen3-save");
     view.child(
@@ -172,7 +172,7 @@ fn form_view(ui: &Ui, p: Paint) -> El {
                 Button::new("取消")
                     .variant(ButtonVariant::Neutral)
                     .disabled(saving)
-                    .on_press_tx(|ui: &mut Ui, _| ui.fork_dropline.qwen3 = Form::default())
+                    .on_press(|ui: &mut Ui| ui.fork_dropline.qwen3 = Form::default())
                     .build_push(p.k)
                     .key("fork-qwen3-cancel"),
             )
@@ -222,7 +222,7 @@ fn provider_row(ui: &Ui, p: Paint, provider: &Provider) -> El {
     } else {
         Button::new("刪除")
             .variant(ButtonVariant::Ghost)
-            .on_press_tx(|ui: &mut Ui, _| ui.fork_dropline.qwen3.confirm_delete = true)
+            .on_press(|ui: &mut Ui| ui.fork_dropline.qwen3.confirm_delete = true)
             .build_small_push(p.k)
             .key("fork-qwen3-delete")
     };
@@ -268,7 +268,7 @@ fn settings_button(p: Paint, open: bool, busy: bool) -> El {
     Button::new(if open { "收起" } else { "設定" })
         .variant(ButtonVariant::Neutral)
         .disabled(busy)
-        .on_press_tx(|ui: &mut Ui, _| {
+        .on_press(|ui: &mut Ui| {
             let form = &mut ui.fork_dropline.qwen3;
             form.confirm_delete = false;
             form.settings = match form.settings {
@@ -320,7 +320,7 @@ fn model_row(ui: &Ui, p: Paint, provider: &Provider, model: Model) -> El {
     } else {
         Button::new("使用")
             .variant(ButtonVariant::Neutral)
-            .on_press_tx(move |ui: &mut Ui, _| use_model(ui, model))
+            .on_press(move |ui: &mut Ui| use_model(ui, model))
             .build_small_push(p.k)
             .key(format!("fork-qwen-use-{key}"))
     };
