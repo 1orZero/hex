@@ -6,16 +6,18 @@
 //! leaves the window as it is.
 
 #[cfg(target_os = "macos")]
+#[path = "fork_dropline/qwen3.rs"]
 mod qwen3;
 #[cfg(target_os = "macos")]
+#[path = "fork_dropline/qwen3_settings.rs"]
 mod qwen3_settings;
 
 #[cfg(not(target_os = "macos"))]
 mod other {
-    use rune::El;
+    use rune::{El, Tx};
 
-    use super::super::Ui;
-    use super::super::controls::Paint;
+    use crate::rune_ui::Ui;
+    use crate::rune_ui::controls::Paint;
 
     pub(in crate::rune_ui) fn section(_ui: &Ui, _p: Paint) -> Option<El> {
         None
@@ -31,16 +33,20 @@ mod other {
 
     pub(in crate::rune_ui) fn model_chosen() {}
 
-    pub(in crate::rune_ui) fn poll(_ui: &mut Ui) -> bool {
+    pub(in crate::rune_ui) fn poll(_ui: &mut Ui, _tx: &mut Tx) -> bool {
         false
     }
+
+    /// `Ui` holds the macOS form's place so its field needs no `cfg`.
+    #[derive(Default)]
+    pub(in crate::rune_ui) struct Form;
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(super) use other::{model_chosen, model_name, poll, section, status};
+pub(in crate::rune_ui) use other::{Form, model_chosen, model_name, poll, section, status};
 
 #[cfg(target_os = "macos")]
-pub(super) use macos::{
+pub(in crate::rune_ui) use macos::{
     Form, fallback_badge, general_rows, local_is_fallback, model_chosen, model_name, poll, section,
     status,
 };
@@ -50,17 +56,17 @@ mod macos {
     use std::sync::{Arc, Mutex};
     use std::time::SystemTime;
 
-    use rune::{El, TextEdit, col, edit_access, el, row, text};
+    use rune::{El, TextEdit, Tx, col, edit_access, el, row, text};
     use rune_kit::{Button, ButtonVariant, TextInput};
 
-    use super::super::controls::{
-        ButtonKind, CardRow, Paint, PushSize, button, icon_toggle_row, status_dot,
-    };
-    use super::super::icons::GLOBE;
-    use super::super::lists::group_label;
-    use super::super::{Ui, picker};
     use crate::fork::dropline::{self, DEFAULT_ENDPOINT, NAME, Provider};
     use crate::fork::qwen3 as service;
+    use crate::rune_ui::controls::{
+        ButtonKind, CardRow, Paint, PushSize, button, icon_toggle_row, status_dot,
+    };
+    use crate::rune_ui::icons::GLOBE;
+    use crate::rune_ui::lists::group_label;
+    use crate::rune_ui::{Ui, picker};
     use crate::transcription::models as transcription_models;
 
     const TITLE: &str = "自訂辨識服務";
@@ -126,13 +132,15 @@ mod macos {
     }
 
     /// Runs before every frame: adopts the saves that finished off the UI
-    /// thread. True when anything shown changed.
-    pub(in crate::rune_ui) fn poll(ui: &mut Ui) -> bool {
+    /// thread, then polls the Output pane's switches (`fork_output`). True
+    /// when anything shown changed.
+    pub(in crate::rune_ui) fn poll(ui: &mut Ui, tx: &mut Tx) -> bool {
+        let outputs = crate::rune_ui::output::fork_output::poll(ui, tx);
         if !ui.live() {
-            return false;
+            return outputs;
         }
-        let form = &mut ui.fork_dropline;
-        form.finish_save() | form.qwen3.finish_save()
+        let form = &mut ui.picker.fork_dropline;
+        outputs | form.finish_save() | form.qwen3.finish_save()
     }
 
     /// The local model dictation falls back to.
@@ -241,8 +249,8 @@ mod macos {
             }
             match select(!on) {
                 Ok(()) => {
-                    ui.fork_dropline.error = None;
-                    ui.fork_dropline.qwen3.clear_error();
+                    ui.picker.fork_dropline.error = None;
+                    ui.picker.fork_dropline.qwen3.clear_error();
                     if ui.error.as_deref().is_some_and(|error| {
                         error.starts_with(SWITCH_ERROR) || error.starts_with(QWEN3_SWITCH_ERROR)
                     }) {
@@ -285,7 +293,7 @@ mod macos {
         if !ui.live() {
             return None;
         }
-        let form = &ui.fork_dropline;
+        let form = &ui.picker.fork_dropline;
         let body = match dropline::provider() {
             Some(provider) => provider_row(ui, p, &provider),
             None if form.adding => form_view(ui, p),
@@ -341,7 +349,7 @@ mod macos {
                 "新增…",
                 ButtonKind::Secondary,
                 |ui: &mut Ui, _| {
-                    ui.fork_dropline = Form {
+                    ui.picker.fork_dropline = Form {
                         adding: true,
                         endpoint: TextEdit::new(DEFAULT_ENDPOINT.to_owned()),
                         ..Form::default()
@@ -351,7 +359,7 @@ mod macos {
     }
 
     fn form_view(ui: &Ui, p: Paint) -> El {
-        let form = &ui.fork_dropline;
+        let form = &ui.picker.fork_dropline;
         let saving = form.saving();
         let field = |key: &str, label: &str, input: El| {
             row()
@@ -370,14 +378,18 @@ mod macos {
         let endpoint = TextInput::new(&form.endpoint)
             .placeholder(DEFAULT_ENDPOINT)
             .width(None)
-            .on_edit(edit_access(|ui: &mut Ui| &mut ui.fork_dropline.endpoint))
+            .on_edit(edit_access(|ui: &mut Ui| {
+                &mut ui.picker.fork_dropline.endpoint
+            }))
             .build(p.k)
             .key("fork-dropline-endpoint");
         let bearer = TextInput::new(&form.bearer)
             .secure()
             .placeholder("Derek Voice 的 API token")
             .width(None)
-            .on_edit(edit_access(|ui: &mut Ui| &mut ui.fork_dropline.bearer))
+            .on_edit(edit_access(|ui: &mut Ui| {
+                &mut ui.picker.fork_dropline.bearer
+            }))
             .on_submit(|ui: &mut Ui, _| save(ui))
             .build(p.k)
             .key("fork-dropline-bearer");
@@ -407,7 +419,7 @@ mod macos {
                     Button::new("取消")
                         .variant(ButtonVariant::Neutral)
                         .disabled(saving)
-                        .on_press(|ui: &mut Ui| ui.fork_dropline = Form::default())
+                        .on_press(|ui: &mut Ui| ui.picker.fork_dropline = Form::default())
                         .build_push(p.k)
                         .key("fork-dropline-cancel"),
                 )
@@ -418,11 +430,11 @@ mod macos {
     /// Checks the endpoint and bearer with one token fetch, off the UI
     /// thread; the provider is saved only when it works.
     fn save(ui: &mut Ui) {
-        if !ui.live() || ui.fork_dropline.saving() {
+        if !ui.live() || ui.picker.fork_dropline.saving() {
             return;
         }
-        let endpoint = ui.fork_dropline.endpoint.text.clone();
-        let bearer = ui.fork_dropline.bearer.text.clone();
+        let endpoint = ui.picker.fork_dropline.endpoint.text.clone();
+        let bearer = ui.picker.fork_dropline.bearer.text.clone();
         let outcome: Outcome = Arc::default();
         let waker = ui.modes.waker.clone();
         let result = outcome.clone();
@@ -435,7 +447,7 @@ mod macos {
                     waker();
                 }
             });
-        let form = &mut ui.fork_dropline;
+        let form = &mut ui.picker.fork_dropline;
         form.error = None;
         form.reported = false;
         match started {
@@ -445,7 +457,7 @@ mod macos {
     }
 
     fn provider_row(ui: &Ui, p: Paint, provider: &Provider) -> El {
-        let form = &ui.fork_dropline;
+        let form = &ui.picker.fork_dropline;
         let mut copy = col()
             .key("copy")
             .grow(1.0)
@@ -481,7 +493,7 @@ mod macos {
         } else {
             Button::new("刪除")
                 .variant(ButtonVariant::Ghost)
-                .on_press(|ui: &mut Ui| ui.fork_dropline.confirm_delete = true)
+                .on_press(|ui: &mut Ui| ui.picker.fork_dropline.confirm_delete = true)
                 .build_small_push(p.k)
                 .key("fork-dropline-delete")
         };
@@ -529,10 +541,10 @@ mod macos {
         }
         match dropline::select(true) {
             Ok(()) => {
-                ui.fork_dropline.error = None;
+                ui.picker.fork_dropline.error = None;
                 picker::close(ui);
             }
-            Err(error) => ui.fork_dropline.error = Some(error),
+            Err(error) => ui.picker.fork_dropline.error = Some(error),
         }
     }
 
@@ -541,9 +553,9 @@ mod macos {
             return;
         }
         let deleted = dropline::delete();
-        ui.fork_dropline = Form::default();
+        ui.picker.fork_dropline = Form::default();
         if let Err(error) = deleted {
-            ui.fork_dropline.error = Some(error);
+            ui.picker.fork_dropline.error = Some(error);
         }
     }
 }

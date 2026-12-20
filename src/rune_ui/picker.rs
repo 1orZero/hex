@@ -83,6 +83,9 @@ pub(super) enum View {
     All,
 }
 
+#[path = "fork_dropline.rs"]
+pub(in crate::rune_ui) mod fork_dropline;
+
 #[derive(Default)]
 pub(super) struct Picker {
     pub(super) view: View,
@@ -110,6 +113,7 @@ pub(super) struct Picker {
     /// The card whose details are open (Parakeet Ultra's credit and
     /// published benchmarks).
     pub(super) details: super::model_details::DetailsState,
+    pub(super) fork_dropline: fork_dropline::Form,
     /// The installed model in use when the picker opened, listed first; fixed until the picker closes.
     in_use_first: Option<TranscriptionModelId>,
 }
@@ -434,7 +438,7 @@ pub(super) fn cancel(ui: &mut Ui) {
 pub(super) fn choose(ui: &mut Ui, model: &ModelDefinition) {
     ui.picker.clear_deletion();
     ui.found.error = None;
-    super::fork_dropline::model_chosen();
+    fork_dropline::model_chosen();
     let wanted = language(ui).to_owned();
     let chosen_language = model.language_for(&wanted).to_owned();
     let current = &ui.settings.transcription;
@@ -733,7 +737,7 @@ pub(super) fn modal(ui: &Ui, p: Paint) -> Vec<El> {
         content = content.child(panels);
     }
     let content = content.child(body);
-    let content = content.children(super::fork_dropline::section(ui, p));
+    let content = content.children(fork_dropline::section(ui, p));
     let mut panel = col()
         .key("transcription-picker")
         .role("dialog")

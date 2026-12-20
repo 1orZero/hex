@@ -154,7 +154,7 @@ fn basics_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
         p,
         "transcription-control",
         tr("Speech model"),
-        super::fork_dropline::model_name(ui, model.name.as_ref()),
+        super::picker::fork_dropline::model_name(ui, model.name.as_ref()),
         &rune_theme_opencode::icons::CHEVRON_RIGHT,
         super::picker::open,
     );
@@ -222,7 +222,7 @@ fn basics_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
         (None, _) => (s::transcription_status(ui, p), picker_button),
     };
 
-    let description = description.or_else(|| super::fork_dropline::status(ui, p));
+    let description = description.or_else(|| super::picker::fork_dropline::status(ui, p));
     rows.push(
         icon_described_row(
             p,
@@ -235,7 +235,7 @@ fn basics_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
         .into(),
     );
     #[cfg(target_os = "macos")]
-    rows.extend(super::fork_dropline::general_rows(ui, p));
+    rows.extend(super::picker::fork_dropline::general_rows(ui, p));
     rows
 }
 

@@ -92,6 +92,11 @@ class VocabularySettingsTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(json.loads(proc.stdout)["front_rule"], {"unit": "characters", "limit": 500})
 
+    def test_a_kiita_import_reads_fewer_characters(self):
+        proc, _ = self.run_script("plan", "off", model="qa-kiita-nano", vocabulary="prompt")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(json.loads(proc.stdout)["front_rule"], {"unit": "characters", "limit": 400})
+
     def test_plan_and_apply_exclude_only_the_named_foreground_apps(self):
         history = [
             {"final_text": "qa-Rune", "timestamp_ms": 1800000000000, **fields}

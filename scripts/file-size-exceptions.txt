@@ -6,5 +6,4 @@ crates/router/src/routing/jev.rs 1873
 ios/HEXShared/DotScope.swift 1750
 src/capture_host.rs 1886
 src/meeting/query.rs 2262
-src/rune_ui.rs 1506
 src/rune_ui/onboarding_kit/game.rs 2080

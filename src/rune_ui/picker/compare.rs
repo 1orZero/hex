@@ -344,8 +344,8 @@ fn eyebrow_for(
 fn model_action(ui: &Ui, p: Paint, entry: &Entry, primary: bool) -> El {
     match &entry.state {
         #[cfg(target_os = "macos")]
-        State::InUse if crate::rune_ui::fork_dropline::local_is_fallback(ui) => {
-            crate::rune_ui::fork_dropline::fallback_badge(p)
+        State::InUse if super::fork_dropline::local_is_fallback(ui) => {
+            super::fork_dropline::fallback_badge(p)
         }
         State::InUse => facts::in_use(p),
         State::Preparing { .. } => progress_line(p, entry),

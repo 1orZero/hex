@@ -80,9 +80,6 @@ mod captures;
 mod meetings_host;
 pub(crate) use meetings::MeetingFailureKind;
 pub(crate) use meetings_host::{meeting_edit_failed, meeting_failed, meeting_settings_saved};
-mod fork_dropline;
-#[cfg(target_os = "macos")]
-mod fork_output;
 mod model_details;
 mod model_import;
 mod models;
@@ -618,8 +615,6 @@ pub(crate) struct Ui {
     /// The person asked for an update check (the footer or the menu bar),
     /// so the footer says how it went.
     update_asked: bool,
-    #[cfg(target_os = "macos")]
-    fork_dropline: fork_dropline::Form,
 }
 
 /// Which of the window's text editors hold unsaved typing.
@@ -772,8 +767,6 @@ impl Ui {
             window: None,
             on_screen: true,
             tick_at: 0.0,
-            #[cfg(target_os = "macos")]
-            fork_dropline: Default::default(),
         }
     }
 
@@ -1412,8 +1405,7 @@ fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     changed |= model_import::poll(ui);
     changed |= meetings::poll_import(ui);
     changed |= meetings::audio_source::poll(ui, clock);
-    changed |= vocabulary::poll(ui);
-    changed |= fork_dropline::poll(ui);
+    changed |= vocabulary::poll(ui) | picker::fork_dropline::poll(ui, tx);
     // Labs › Screenshots' folder chooser, on macOS.
     #[cfg(all(target_os = "macos", hex_capture))]
     {
@@ -1510,8 +1502,6 @@ fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     {
         changed |= scrawl::routing_rules::poll(ui, clock, on_screen);
     }
-    #[cfg(target_os = "macos")]
-    let changed = changed | fork_output::poll(ui, tx);
     window_lifecycle::sync_window_scale(ui, tx);
     changed | settings::advance_capture(ui, clock, tx)
 }

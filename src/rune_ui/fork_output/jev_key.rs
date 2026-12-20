@@ -14,11 +14,11 @@ use objc2::runtime::AnyObject;
 use objc2_app_kit::{NSEvent, NSEventMask, NSEventType};
 use rune::{El, Tx, col, row};
 
-use super::super::Ui;
-use super::super::controls::{KeySize, Paint, key_tray, keycap, setting_row};
-use super::super::settings::{self as s, Capture as UpstreamCapture, Face, Prompt};
 use crate::app_settings::{HotkeyBinding, HotkeyModifiers, modifiers_from_flags};
 use crate::fork::jev_key::{self, Refusal};
+use crate::rune_ui::Ui;
+use crate::rune_ui::controls::{KeySize, Paint, key_tray, keycap, setting_row};
+use crate::rune_ui::settings::{self as s, Capture as UpstreamCapture, Face, Prompt};
 
 const ESCAPE_KEY_CODE: u16 = 53;
 /// How long a saved key shows Saved, as General's recorders do.
@@ -225,7 +225,7 @@ fn watch(waker: rune::Waker) -> Result<Watch, &'static str> {
                     .charactersIgnoringModifiers()
                     .map(|characters| characters.to_string());
                 Recorded::Key(
-                    super::super::hotkey_keys::hotkey_key(code, characters.as_deref(), || {
+                    crate::rune_ui::hotkey_keys::hotkey_key(code, characters.as_deref(), || {
                         crate::keyboard::key_label(code)
                     })
                     .map(|key| HotkeyBinding {
@@ -281,7 +281,7 @@ pub(in crate::rune_ui) fn poll(ui: &mut Ui, tx: &mut Tx) -> bool {
                 return true;
             }
             let visible = ui.window.as_ref().is_none_or(rune::AppHandle::is_visible);
-            let shown = ui.pane == super::super::Pane::Output && visible;
+            let shown = ui.pane == crate::rune_ui::Pane::Output && visible;
             if !shown || now.duration_since(since) >= LISTEN_FOR {
                 stop(false);
                 return true;

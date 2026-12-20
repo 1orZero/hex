@@ -20,11 +20,15 @@ use super::modes::{application_icon, monogram};
 use super::settings::toggle_menu;
 use super::{Menu, ShortcutTarget, Ui};
 use crate::app_settings::DictationMode;
+
 use crate::desktop::i18n::{tr, tr_fill};
 use crate::dictation::text_replacements::ReplacementSet;
 
 mod cleanup;
 mod examples;
+#[cfg(target_os = "macos")]
+#[path = "fork_output.rs"]
+pub(in crate::rune_ui) mod fork_output;
 
 /// The narrowest the agent card's lead (spark and copy) gets before its
 /// actions wrap below it.
@@ -224,7 +228,7 @@ pub(super) fn pane(ui: &Ui, p: Paint, reduced: bool, layer: &mut Vec<El>) -> El 
     content = content.child(every_dictation(ui, p, &processing.default_mode));
     #[cfg(target_os = "macos")]
     {
-        content = content.child(super::fork_output::section(ui, p));
+        content = content.child(fork_output::section(ui, p));
     }
     #[cfg(target_os = "linux")]
     if ui.settings.labs.typed_text {
