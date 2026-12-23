@@ -164,19 +164,17 @@ fn language_row(p: Paint, language: Language) -> El {
         .iter()
         .position(|candidate| *candidate == language)
         .unwrap_or_default();
-    labeled(p, "fork-qwen-language-row", "語言").child(
-        segmented(
-            p,
-            "fork-qwen-language",
-            &titles,
-            index,
-            |ui: &mut Ui, index| {
-                let language = Language::ALL[index];
-                apply(ui, |settings| settings.language = language);
-            },
-        )
-        .label("語言"),
-    )
+    labeled(p, "fork-qwen-language-row", "語言").child(segmented(
+        p,
+        "fork-qwen-language",
+        "語言",
+        &titles,
+        index,
+        |ui: &mut Ui, index| {
+            let language = Language::ALL[index];
+            apply(ui, |settings| settings.language = language);
+        },
+    ))
 }
 
 fn filler_row(p: Paint, on: bool) -> El {

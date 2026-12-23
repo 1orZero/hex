@@ -2,7 +2,7 @@
 """Keeps the front of Hex's vocabulary on the terms Derek used most in the last 30 days.
 
 Transcription reads only the front of the vocabulary (src/dictation/vocabulary.rs): Parakeet biases
-toward the first 64 terms unless vocabulary_boost is off, and Whisper reads the first terms that fit
+toward the first 128 terms unless vocabulary_boost is off, and Whisper reads the first terms that fit
 500 characters joined by ", " (Qwen3-ASR and QwenCleo share that budget; a Kiita import reads 400). The rest still serves rewriting and
 search. Each night the automation lists the new dictations, picks up to 5 new terms, and runs
 apply, which adds them and ranks the vocabulary:
@@ -13,7 +13,7 @@ apply, which adds them and ranks the vocabulary:
      Derek's own terms, then imported terms and older ones this script added, each group
      keeping its current order.
 
-The front takes ranked terms while they fit (64 terms, or the characters left; a term too long
+The front takes ranked terms while they fit (128 terms, or the characters left; a term too long
 for what is left is passed over for shorter ones), so the model reads exactly those terms.
 
 Only the running Hex edits the vocabulary. "hex vocabulary add" appends, so apply moves the fewest
@@ -54,7 +54,7 @@ SETTINGS = os.path.join(
     "settings.json",
 )
 
-PARAKEET_TERMS = 64
+PARAKEET_TERMS = 128  # src/dictation/vocabulary.rs MAX_BIASED_TERMS
 PROMPT_CHARS = 500
 KIITA_CHARS = 400  # src/fork/kiita.rs PROMPT_CHARS
 DEFAULT_BOOST = "normal"

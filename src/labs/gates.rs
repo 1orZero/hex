@@ -448,6 +448,19 @@ pub fn keep_recordings() -> bool {
     feature_on(Feature::KeepRecordings)
 }
 
+/// How many dictations keep their audio while Labs › Keep recordings is on
+/// (`labs.dictation_audio_max_count`; read at each History prune). `None`
+/// leaves only the recordings' byte cap.
+pub fn dictation_audio_max_count() -> Option<usize> {
+    if !keep_recordings() {
+        return None;
+    }
+    match DICTATION_AUDIO_MAX_COUNT.load(Ordering::Acquire) {
+        0 => None,
+        count => usize::try_from(count).ok(),
+    }
+}
+
 /// The menu-bar icon is hidden while nothing records (macOS; read each
 /// time the status item refreshes, about twice a second).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -643,16 +656,30 @@ pub fn screen_recording() -> bool {
     feature_on(Feature::ScreenRecording)
 }
 
-/// Labs › Auto-close screenshot cards: a screenshot card left alone closes
-/// by itself (macOS; read on every poll of the cards, so turning it off
-/// keeps every card from then on).
+/// Whether a screenshot card left alone closes by itself (macOS; read on
+/// every poll of the cards, so turning it off keeps every card from then
+/// on). Dev builds fold it into Labs › Screenshots as
+/// `screenshots.auto_close`, on by default; stable keeps Labs › Auto-close
+/// screenshot cards, off by default like every lab.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn screenshot_auto_close() -> bool {
-    feature_on(Feature::ScreenshotAutoClose)
+    if Feature::ScreenshotAutoClose.card_owner() == Feature::Screenshots {
+        crate::app_settings::screenshot_settings().auto_close
+    } else {
+        feature_on(Feature::ScreenshotAutoClose)
+    }
+}
+
+/// Labs › Close editor after copy: a successful Copy in the still
+/// screenshot editor closes it and dismisses its card (macOS; read as each
+/// copy lands). Needs Labs › Screenshots, which owns the editor and cards.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn screenshot_copy_closes() -> bool {
+    screenshots() && feature_on(Feature::ScreenshotCopyCloses)
 }
 
 /// Labs › Unified capture: one capture bar for screenshots and recordings,
-/// a finer crosshair, Shift to annotate, and a Trash target for cards (macOS).
+/// a finer crosshair, and Shift to annotate (macOS).
 /// Needs Labs › Screenshots, which owns the picker, shortcuts, and cards; a
 /// dev build carries it with Screenshots alone, while a stable build keeps its
 /// saved switch independent.

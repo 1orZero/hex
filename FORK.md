@@ -6,6 +6,10 @@
 tags (`ios-beta-appstore-X.Y.Z`); its own `FORK.md` lists its hooks. This branch's `ios/` is no longer
 built. The fork's `dev` branch is kept as it was and is no longer used.
 
+`stable` also holds one untagged upstream state, merged at Derek's request on 2026-12-23: `dev` at
+`51fda476cb64f82516d4adec20eeb233bec20dd2`, 78 commits after v3.9.1. Builds from it still report the
+version of the latest release tag they contain, 3.9.1. The next release tag merges as usual.
+
 ## Upstream files the fork changes
 
 Fork code lives in files upstream does not have; upstream files carry only the hooks below. When a
@@ -40,6 +44,7 @@ it, not a feature.
 | `src/rune_ui/picker/compare.rs`, `src/rune_ui/picker/list.rs` | `#[cfg(target_os = "macos")] State::InUse if super::fork_dropline::local_is_fallback(ui) => { … fallback_badge(p) }` before `State::InUse => facts::in_use(p),` (4 lines each; v3.9.0 moved `compare.rs`'s into `model_action`, which takes `ui` first and, off macOS, carries `#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]`) | While Dropline is in use, the local model's card and row read 失敗時改用 instead of In use. |
 | `src/rune_ui/general.rs` | `super::picker::fork_dropline::model_name(ui, model.name.as_ref())` in the Speech model button; `let description = description.or_else(\|\| super::picker::fork_dropline::status(ui, p));` right before the `rows.push(icon_described_row(… "transcription" …))` that shows the row | General names Dropline while it is in use and shows the last fallback. |
 | `src/rune_ui/general.rs` | `basics_rows`, before its final `rows` (v3.9.0 moved the vocabulary, microphone, and launch-at-login rows out of it): `#[cfg(target_os = "macos")] rows.extend(super::picker::fork_dropline::general_rows(ui, p));` right after the `rows.push(icon_described_row(… "transcription" …))` (2 lines) | General's switch for each configured cloud service (使用 Dropline 辨識, 使用 Qwen 辨識), under the Speech model row. |
+| `src/rune_ui/general/page_v2.rs` | `GROUPS`, the `transcription` entry: `"fork-",` with its comment right after `"transcription",` (2 lines, every OS; only the Mac has rows with that key prefix) | General's grouped page places rows by key prefix, so without it the cloud service switches land in More instead of under the Speech model row (`rune_ui::picker::fork_dropline::tests`). |
 | `src/dictation.rs` | `cancel`: `#[cfg(target_os = "macos")] self.fork_dropline_cancel();` before `self.recording = None;` (2 lines) | A cancelled recording ends its Qwen-Audio 3.1 串流 session, so queued audio is not uploaded and no later clip is handed to it. |
 | `src/dictation.rs` | `take_partial`: `#[cfg(target_os = "macos")] if let Some(partial) = self.fork_dropline_partial() { return Some(partial); }` at the top (4 lines) | While Qwen-Audio 3.1 串流 is selected, `report_live_text` shows and returns its words (the HUD, Stop phrase), as it does a local stream's. |
 | `src/rune_ui.rs` | `poll`: `changed \|= vocabulary::poll(ui) \| picker::fork_dropline::poll(ui, tx);` in place of `changed \|= vocabulary::poll(ui);` (the same line, so the file stays at 1,500) | Adopts a finished background save of Dropline or Qwen: the form is drawn again with the result, and a saved service drops the typed key. It also runs `fork_output::poll`, which follows the Jev key's recorder. |
@@ -88,7 +93,7 @@ it, not a feature.
 | `src/rune_hud/painter.rs` | `Painter::pipeline`: append `../fork/jev_hud.wgsl` to `../rune_hud.wgsl` (4 lines, every OS) | Appends the fork's `jev_wave` to the HUD shader. Every OS compiles it, because `rune_hud.wgsl` calls it; with `ears.w` 0 it returns the colour unchanged. |
 | `src/rune_hud.wgsl` | `dot_scope_fragment`: the dots' colour and the glow behind them go through `jev_wave(…)` (2 lines, each wrapping an existing expression) | Draws the wave red while Jev is on (`src/fork/jev_hud.wgsl`). With `ears.w` 0 (every other OS, and the goldens) the colour is unchanged. |
 | `src/rune_ui/live_text.rs` | Five hooks into `src/rune_ui/fork_live_text.rs` (19 lines added, 3 changed, every OS, inert off macOS because `fork::enabled()` is false there): `#[path = "fork_live_text.rs"] mod fork;` after the `use`s; `Plate.wrap: bool` as the last field; in `install`, `OverlaySpec::new("Hex live text", fork::overlay_size(SIZE), view)` (v3.9.0 builds the spec with `OverlaySpec::new` and builder calls, not a struct literal) and `Plate { wrap: fork::enabled(), ..Plate::default() }` in place of `Plate::default()`; in `Spot::apply`, `overlay.set_placement(Some(fork::placement(self).unwrap_or_else(\|\| self.placement())));`; in `view`, `if plate_state.wrap { return fork::view(plate_state, &p, fork::grows_down()); }` right after `let p = Paint::new(…);` | The live text plate wraps onto up to 6 lines and grows away from the HUD. When a release merge conflicts in `view`, `install`, or `Spot::apply`, keep upstream's version and add these five hooks back. |
-| `scripts/file-size-exceptions.txt`, `scripts/folder-shape-exceptions.txt` | File ceiling for `src/capture_host.rs` (the fork's lines on top of upstream's); retained folder entry `src/rune_ui 62`. | Set the file ceiling to the count from `python3 scripts/code-shape.py --check`. `src/rune_ui.rs` has no ceiling: v3.9.1 is exactly 1,500 non-test lines, so every fork hook there must keep that count (the `poll` hook edits an existing line; the `mod` lines live in `picker.rs` and `output.rs`). v3.6.0 no longer checks folder size. |
+| `scripts/file-size-exceptions.txt`, `scripts/folder-shape-exceptions.txt` | File ceilings for `src/capture_host.rs` and `src/dictation.rs` (the fork's lines on top of upstream's; `dictation.rs` passes 1,500 only with them); retained folder entry `src/rune_ui 62`. | Set the file ceiling to the count from `python3 scripts/code-shape.py --check`. `src/rune_ui.rs` has no ceiling: v3.9.1 is exactly 1,500 non-test lines, so every fork hook there must keep that count (the `poll` hook edits an existing line; the `mod` lines live in `picker.rs` and `output.rs`). v3.6.0 no longer checks folder size. |
 | `scripts/build-app.sh` | Cargo `env_args` and `SCRAWL_HELPER_PLIST` assignment | Forwards the fork build ID and accepts a helper plist override. Without them, upstream packaging is unchanged. |
 | `src/control/cli/launch.rs` | `open_arguments` | A loose fork CLI opens the installed app by its fork ID. A bundled CLI still opens its own bundle, and a test CLI still falls back to the test ID. |
 | `src/desktop/onboarding.rs` | `default_mac_bundle_id` | Uses the fork ID only as the Mac permission repair fallback when the running bundle has no ID. The legacy ID list stays unchanged. |
@@ -121,6 +126,10 @@ fork's hooks moved with them. `recorder_face` takes an `erasable` target (the Je
 `recognition::hotkeys::Shortcut` gained `Translate` (a raw capture, so the Jev key ignores it, as it does
 `Raw`). `Transcribed` gained `language` and `ocr_prompt`; a Dropline or Qwen text sets neither. Rune's `Button`
 dropped `on_press_tx` for `on_press`. v3.9.1 includes the `clean_summary` fix, so the fork no longer carries it.
+
+Merging upstream `dev` at 51fda476 made the grouped settings window the only one, so General's switches
+needed the `page_v2.rs` row above, and `src/dictation.rs` crossed 1,500 non-test lines with the fork's
+hooks. transcribe.cpp's pin did not change.
 
 ## Fork-only files
 
@@ -529,7 +538,7 @@ Hex must be running; otherwise the notification says so.
 ### Nightly vocabulary upkeep
 
 Transcription reads only the front of the vocabulary: Whisper, Qwen3-ASR, and QwenCleo the first terms that
-fit 500 characters (one shared budget since v3.9.0), a Kiita import 400 (`src/fork/kiita.rs`), Parakeet the first 64 terms unless `vocabulary_boost` is `off`
+fit 500 characters (one shared budget since v3.9.0), a Kiita import 400 (`src/fork/kiita.rs`), Parakeet the first 128 terms unless `vocabulary_boost` is `off`
 (`src/dictation/vocabulary.rs`). The rest still serves rewriting and search. The 22:00 automation
 runs `fork/vocabulary.py` from `~/.hex-fork/repo` before `fork/daily.sh` to keep the most used terms in front
 and to add new ones; `fork/daily.sh` then copies the result to the iPhone (see "The Mac's vocabulary on
@@ -552,7 +561,7 @@ misheard spellings that recur, and passes them as `--add` (`{"add": [{"term", "s
    script added in the last 30 days (up to 200 characters of the front), then Derek's own terms,
    then imported terms and older script terms, each group in its current order.
 
-The front takes ranked terms while they fit (64 terms, or the characters left, passing over a term
+The front takes ranked terms while they fit (128 terms, or the characters left, passing over a term
 too long for what is left), so the model reads exactly the planned terms. `hex vocabulary add`
 appends, so `apply` moves the fewest terms to the end (`remove`, then `add` with the same
 spellings) that leave the planned front first; terms inside the front keep their order. It writes

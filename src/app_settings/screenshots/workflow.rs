@@ -86,6 +86,42 @@ impl ScreenshotCorner {
     }
 }
 
+/// Which end of the quick-access stack the newest capture rests at.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreenshotStackOrder {
+    #[default]
+    NewestFirst,
+    OldestFirst,
+}
+
+impl ScreenshotStackOrder {
+    /// Every choice, in the order the window shows them.
+    pub const ALL: [Self; 2] = [Self::NewestFirst, Self::OldestFirst];
+
+    /// The `hex settings` value, and the serde name saved in
+    /// `settings.json`.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::NewestFirst => "newest_first",
+            Self::OldestFirst => "oldest_first",
+        }
+    }
+
+    /// The label the Stack order row shows for the chosen corner: it
+    /// always names where the newest capture sits.
+    pub const fn label_for_corner(self, corner: ScreenshotCorner) -> &'static str {
+        let top = matches!(
+            corner,
+            ScreenshotCorner::TopLeft | ScreenshotCorner::TopRight
+        );
+        match (top, self) {
+            (true, Self::NewestFirst) | (false, Self::OldestFirst) => "Newest at top",
+            (true, Self::OldestFirst) | (false, Self::NewestFirst) => "Newest at bottom",
+        }
+    }
+}
+
 /// Where a capture opens automatically after it is handled.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -162,9 +198,12 @@ impl super::ScreenshotSettings {
         settings.hide_desktop_icons = defaults.hide_desktop_icons;
         settings.toolbar_position = defaults.toolbar_position;
         settings.stack_corner = defaults.stack_corner;
+        settings.stack_order = defaults.stack_order;
+        settings.dismiss_hint_shown = defaults.dismiss_hint_shown;
         settings.save_file = defaults.save_file;
         settings.copy_file = defaults.copy_file;
         settings.quick_access = defaults.quick_access;
+        settings.auto_close = defaults.auto_close;
         settings.confirm_delete = defaults.confirm_delete;
         settings.destination = defaults.destination;
         settings.record_save_file = defaults.record_save_file;
@@ -174,15 +213,24 @@ impl super::ScreenshotSettings {
         settings
     }
 
+    /// Normalize the camera selection and frame shape without touching any
+    /// per-take on/off state.
+    fn normalized_camera(mut self) -> Self {
+        self.record_camera = super::normalize_record_camera(&self.record_camera);
+        self.record_camera_frame = super::normalize_record_camera_frame(&self.record_camera_frame);
+        self
+    }
+
     /// Options only macOS's capture backend honors: encoding, system audio,
-    /// capture kind, quick-access cards and the video editor. Windows and
-    /// Linux use their fixed backend output and save directly to `folder`,
-    /// so read these defaults at capture time while keeping saved values on
-    /// disk. The explicit save-file choice is preserved: an imported Save off
+    /// capture kind, quick-access cards, the video editor, the recording
+    /// HUD's tile visibility, and camera selection/frame. Windows and Linux
+    /// use their fixed backend output and save directly to `folder`, so read
+    /// these defaults at capture time while keeping saved values on disk. The
+    /// explicit save-file choice is preserved: an imported Save off
     /// preference must never turn into a silent save.
     pub(super) fn restore_unsupported_recording_defaults(&self) -> Self {
         if cfg!(target_os = "macos") {
-            return self.clone();
+            return self.clone().normalized_camera();
         }
         let defaults = Self::default();
         let mut settings = self.clone();
@@ -197,6 +245,8 @@ impl super::ScreenshotSettings {
         settings.export_size = defaults.export_size;
         settings.export_folder = defaults.export_folder;
         settings.record_open_editor = defaults.record_open_editor;
+        settings.show_clicks = defaults.show_clicks;
+        settings.show_shortcuts = defaults.show_shortcuts;
         settings.record_microphone = if self
             .record_microphone
             .trim()
@@ -206,13 +256,15 @@ impl super::ScreenshotSettings {
         } else {
             super::RECORD_MICROPHONE_DEFAULT.into()
         };
+        settings.record_camera = defaults.record_camera.clone();
+        settings.record_camera_frame = defaults.record_camera_frame.clone();
         settings
     }
 
     /// Apply dev-only choices at capture time without changing saved preferences.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn for_still(&self) -> Self {
-        if crate::dev_build::is_dev_build() {
+        let still = if crate::dev_build::is_dev_build() {
             let mut still = self.clone();
             still.jpeg_quality = still.jpeg_quality.clamp(1, 100);
             still.timer_seconds = super::normalize_timer_seconds(still.timer_seconds);
@@ -232,7 +284,8 @@ impl super::ScreenshotSettings {
             still.copy_only = defaults.copy_only;
             still.image_1x = defaults.image_1x;
             still
-        }
+        };
+        still.normalized_camera()
     }
 }
 

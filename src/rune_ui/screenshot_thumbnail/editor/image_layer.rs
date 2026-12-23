@@ -5,14 +5,13 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use super::marks::{self, Mark, Rect};
+use super::marks::{Mark, Rect};
 
 /// File extensions accepted as dropped or clipboard-pasted image layers.
 pub(super) const IMAGE_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "webp", "gif", "tiff", "tif", "heic", "bmp",
 ];
 
-/// Maximum number of undo snapshots retained per open editor session.
 /// Maximum fraction of the canvas an inserted image initially fills on each axis.
 const INITIAL_FIT: f32 = 0.70;
 /// Minimum layer dimension, in points, so resized layers remain grabbable.
@@ -95,11 +94,13 @@ impl Corner {
     }
 }
 
-/// An undo/redo checkpoint of the editor's marks, crop, and active image selection.
+/// An undo/redo checkpoint of the editor's marks, crop, spotlight dimming, and
+/// active image selection. Index-based selection is cleared on restore.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Snapshot {
     pub(super) marks: Vec<Mark>,
     pub(super) crop: Option<Rect>,
+    pub(super) dim: u8,
     pub(super) selected_image: Option<u64>,
 }
 
@@ -139,8 +140,27 @@ pub(super) fn initial_rect(
     existing: &[Rect],
     scale: f32,
 ) -> Rect {
-    let cw = canvas[0].max(1) as f32;
-    let ch = canvas[1].max(1) as f32;
+    initial_rect_in(
+        [0.0, 0.0, canvas[0].max(1) as f32, canvas[1].max(1) as f32],
+        source,
+        drop_at,
+        existing,
+        scale,
+    )
+}
+
+/// Initial placement for a newly inserted image layer inside `viewport` in
+/// shot pixels, so a paste without a drop point lands in the visible crop.
+pub(super) fn initial_rect_in(
+    viewport: Rect,
+    source: [u32; 2],
+    drop_at: Option<[f32; 2]>,
+    existing: &[Rect],
+    scale: f32,
+) -> Rect {
+    let [ox, oy, vw, vh] = viewport;
+    let cw = vw.max(1.0);
+    let ch = vh.max(1.0);
     let sw = source[0].max(1) as f32;
     let sh = source[1].max(1) as f32;
     let max_w = (cw * INITIAL_FIT).max(1.0);
@@ -154,9 +174,11 @@ pub(super) fn initial_rect(
         w = (w * grow).round().max(1.0);
         h = (h * grow).round().max(1.0);
     }
-    let center = drop_at.unwrap_or([cw * 0.5, ch * 0.5]);
-    let mut x = (center[0] - w * 0.5).clamp(0.0, (cw - w).max(0.0)).round();
-    let mut y = (center[1] - h * 0.5).clamp(0.0, (ch - h).max(0.0)).round();
+    let center = drop_at.unwrap_or([ox + cw * 0.5, oy + ch * 0.5]);
+    let max_x = ox + (cw - w).max(0.0);
+    let max_y = oy + (ch - h).max(0.0);
+    let mut x = (center[0] - w * 0.5).clamp(ox, max_x).round();
+    let mut y = (center[1] - h * 0.5).clamp(oy, max_y).round();
     if drop_at.is_none() {
         let step = (CASCADE_PT * scale).round().max(1.0);
         for _ in 0..8 {
@@ -164,8 +186,8 @@ pub(super) fn initial_rect(
                 .iter()
                 .any(|r| (r[0] - x).abs() < 2.0 && (r[1] - y).abs() < 2.0)
             {
-                x = (x + step).min((cw - w).max(0.0)).round();
-                y = (y + step).min((ch - h).max(0.0)).round();
+                x = (x + step).min(max_x).round();
+                y = (y + step).min(max_y).round();
             } else {
                 break;
             }
@@ -190,6 +212,12 @@ pub(super) fn hit_corner(rect: Rect, at: [f32; 2], reach: f32) -> Option<Corner>
 /// Returns whether `at` lies inside `rect`.
 pub(super) fn hit_body([x, y, w, h]: Rect, at: [f32; 2]) -> bool {
     at[0] >= x && at[0] <= x + w && at[1] >= y && at[1] <= y + h
+}
+
+/// Translates a point in the visible viewport's local shot pixels to the
+/// original full-shot pixel coordinates used by all marks and image layers.
+pub(super) fn viewport_point(viewport: [f32; 4], at: [f32; 2]) -> [f32; 2] {
+    [viewport[0] + at[0], viewport[1] + at[1]]
 }
 
 /// Moves `start` by `delta`, keeping at least a small grab margin inside `canvas`.
@@ -423,18 +451,29 @@ pub(super) fn read_macos_clipboard_image() -> Option<DecodedImage> {
     })
 }
 
-/// Uploads `decoded` pixels into a `rune::Image` and wraps them as an `ImageMark`.
-pub(super) fn build_image_mark(
+/// Uploads `decoded` pixels into a `rune::Image` on `cache` (or a local
+/// throwaway cache when `None`) and wraps them as an `ImageMark`. Warms the
+/// image so Rune starts its GPU upload immediately instead of deferring it
+/// and skipping the image's first frame.
+pub(super) fn build_image_mark_with_cache(
     id: u64,
     rect: Rect,
     decoded: DecodedImage,
+    cache: Option<&rune::ImageCache>,
 ) -> anyhow::Result<ImageMark> {
     let rgba = Arc::new(decoded.rgba);
-    let image =
-        rune::ImageCache::new(Arc::new(|| {})).rgba(decoded.width, decoded.height, (*rgba).clone());
+    let image = match cache {
+        Some(cache) => cache.rgba(decoded.width, decoded.height, (*rgba).clone()),
+        None => rune::ImageCache::new(Arc::new(|| {})).rgba(
+            decoded.width,
+            decoded.height,
+            (*rgba).clone(),
+        ),
+    };
     image
         .wait()
         .map_err(|_| anyhow::anyhow!("could not upload image layer"))?;
+    image.warm();
     Ok(ImageMark {
         id,
         rect,
@@ -442,6 +481,16 @@ pub(super) fn build_image_mark(
         source_size: [decoded.width, decoded.height],
         image,
     })
+}
+
+/// Uploads `decoded` pixels with a local throwaway image cache.
+#[cfg(test)]
+pub(super) fn build_image_mark(
+    id: u64,
+    rect: Rect,
+    decoded: DecodedImage,
+) -> anyhow::Result<ImageMark> {
+    build_image_mark_with_cache(id, rect, decoded, None)
 }
 
 // ─── High-quality CPU compositing ────────────────────────────────────────────
@@ -609,13 +658,14 @@ pub(super) fn composite_image(
 }
 
 /// Crops `base_rgba` to `crop_rect` and composites every `Mark::Image` in z-order.
+#[cfg(test)]
 pub(super) fn composite_all_images(
     base_rgba: &[u8],
     base_size: [u32; 2],
     crop_rect: [u32; 4],
     marks: &[Mark],
 ) -> Vec<u8> {
-    let mut out = marks::crop(base_rgba, base_size[0], crop_rect);
+    let mut out = super::marks::crop(base_rgba, base_size[0], crop_rect);
     let origin = [crop_rect[0] as f32, crop_rect[1] as f32];
     let dst_size = [crop_rect[2], crop_rect[3]];
     for mark in marks {

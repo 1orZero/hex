@@ -390,22 +390,9 @@ pub(super) const KEYS: &[Key] = &[
          that sounds the same take their Vocabulary spelling",
     ),
     key(
-        "labs.new_settings_window",
-        Kind::Bool,
-        "Labs: every settings view in flat groups, with General grouped by job, plainer names \
-         and one-click controls",
-    ),
-    key(
-        "labs.new_settings_window_icons",
-        Kind::Choice(&["all", "limited", "none"]),
-        "Labs: which rows lead with an icon in New settings window: all, limited (only General's \
-         Transcription, App and Agents) or none",
-    ),
-    key(
         "labs.new_settings_window_agents_done",
         Kind::Bool,
-        "Labs: New settings window's agent setup on General is finished, so its steps fold \
-         away",
+        "The agent setup on General is finished, so its steps fold away",
     ),
     key(
         "labs.only_my_languages",
@@ -677,6 +664,14 @@ pub(super) const KEYS: &[Key] = &[
         Kind::Bool,
         "Labs: dictations saved to History keep their audio, so History can transcribe them again with another model; off stops saving, clearing History deletes it",
     ),
+    optional(
+        "labs.dictation_audio_max_count",
+        Kind::Integer {
+            min: 1,
+            max: 10_000,
+        },
+        "Labs: while keep recordings is on, only the newest this many dictations keep their audio; older ones keep their text, and entries without audio take no slot. none (the default) keeps audio up to the recordings' size cap",
+    ),
     key(
         "labs.copy_dictation_audio",
         Kind::Bool,
@@ -833,12 +828,17 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.screenshot_auto_close",
         Kind::Bool,
-        "Labs: with Screenshots on, a shot's or recording's card in the corner closes by itself after resting five seconds with the pointer off it and not open in the editor; Restore Last Capture brings it back, and off, cards stay until closed (macOS)",
+        "Labs: with Screenshots on, a shot's or recording's card in the corner closes by itself after resting 30 seconds with the pointer off it and not open in the editor; Restore Last Capture brings it back, and off, cards stay until closed (macOS)",
+    ),
+    key(
+        "labs.screenshot_copy_closes",
+        Kind::Bool,
+        "Labs: with Screenshots on, Copy (Cmd-C) in the screenshot editor closes the editor once the edited picture is on the clipboard and dismisses the card it was opened from; a failed copy keeps the editor open, and off, the editor stays open after Copy (macOS)",
     ),
     key(
         "labs.unified_capture",
         Kind::Bool,
-        "Labs: with Screenshots on, use one capture bar for screenshots and recordings, Shift to annotate, and a Trash target for cards. Dev builds include this with Screenshots regardless of this saved switch (macOS)",
+        "Labs: with Screenshots on, use one capture bar for screenshots and recordings and hold Shift to annotate. Dev builds include this with Screenshots regardless of this saved switch (macOS)",
     ),
     key(
         "labs.annotate_shortcut_pastes",
@@ -1127,6 +1127,11 @@ pub(super) const KEYS: &[Key] = &[
         "Labs: a read-only Shortcuts pane lists every available keyboard shortcut in one place (dev builds)",
     ),
     key(
+        "labs.refined_navigation",
+        Kind::Bool,
+        "Labs: refined navigation and view switching (dev builds)",
+    ),
+    key(
         "meetings.enabled",
         Kind::Bool,
         "Meetings: call detection, recording, and transcripts",
@@ -1286,6 +1291,7 @@ pub(super) const KEYS: &[Key] = &[
         "ui_language",
         Kind::Choice(&[
             "en", "pl", "zh", "zh-Hant", "ja", "de", "es", "uk", "pt", "fr", "ru", "hu", "tr",
+            "it", "nl",
         ]),
         "Interface language; none follows the system",
     ),

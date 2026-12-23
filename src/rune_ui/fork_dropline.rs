@@ -559,3 +559,17 @@ mod macos {
         }
     }
 }
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    /// General places rows by key prefix; an unplaced switch drops to More.
+    #[test]
+    fn cloud_switches_sit_in_the_transcription_group() {
+        for key in ["fork-dropline-switch", "fork-qwen3-switch"] {
+            assert_eq!(
+                crate::rune_ui::general::search_group(key),
+                crate::desktop::i18n::tr("Transcription")
+            );
+        }
+    }
+}
