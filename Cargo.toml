@@ -62,7 +62,6 @@ strip = true
 transcribe-cpp = { git = "https://github.com/1orZero/transcribe.cpp", rev = "b4e8515587198e978eff0aeb077b0f48ad003a40" }
 transcribe-cpp-sys = { git = "https://github.com/1orZero/transcribe.cpp", rev = "b4e8515587198e978eff0aeb077b0f48ad003a40" }
 transcribe-cpp-types = { git = "https://github.com/1orZero/transcribe.cpp", rev = "b4e8515587198e978eff0aeb077b0f48ad003a40" }
-
 [dependencies]
 clap = { version = "4.6.7", features = ["derive"] }
 clap_complete = { version = "4.6.11", default-features = false }
