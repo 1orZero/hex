@@ -3,12 +3,12 @@
 //! text"), and 使用 Jev adds or removes Derek's `jev` transformation in the
 //! Global mode (FORK.md "Output switches").
 
-use rune::{El, Tx, col};
+use rune::{El, Tx};
 
 use crate::fork::jev::{JEV, has_jev, with_jev, without_jev};
 use crate::fork::screen_text;
 use crate::rune_ui::Ui;
-use crate::rune_ui::controls::{CardRow, METRICS, Paint, card, setting_row, toggle_row};
+use crate::rune_ui::controls::{self, CardRow, Paint, setting_row, toggle_row};
 
 #[path = "fork_output/jev_key.rs"]
 mod jev_key;
@@ -19,11 +19,7 @@ pub(in crate::rune_ui) fn section(ui: &Ui, p: Paint) -> El {
         jev_row(ui, p).into(),
         jev_key::row_el(ui, p).into(),
     ];
-    col()
-        .key("fork-switches")
-        .gap(METRICS.label_gap)
-        .child(p.section_label("轉換選項").mx(METRICS.row_px))
-        .child(card(p, "card", rows))
+    controls::section(p, "fork-switches", "轉換選項", rows)
 }
 
 fn screen_text_row(ui: &Ui, p: Paint) -> El {

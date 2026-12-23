@@ -8,6 +8,7 @@ use serde_json::Value;
 use super::ControlError;
 use crate::app_settings::{
     AppSettings, HotkeyBinding, HotkeyKey, HotkeySlot, MAX_EXTRA_DICTATION_SHORTCUTS,
+    canonical_record_camera,
 };
 
 mod access;
@@ -202,6 +203,30 @@ fn unknown(name: &str) -> ControlError {
         return ControlError::new(
             "unknown-setting",
             "The Paste Last picker is always on now on macOS: tap Paste Last for the newest item, or hold it to pick another.",
+        );
+    }
+    if name == "labs.new_settings_window" {
+        return ControlError::new(
+            "unknown-setting",
+            "New settings window no longer needs a lab: every settings view uses the new layout now.",
+        );
+    }
+    if name == "labs.settings_rows" {
+        return ControlError::new(
+            "unknown-setting",
+            "New settings window graduated: every settings view uses flat groups, plainer names and one-click controls now.",
+        );
+    }
+    if name == "labs.new_settings_window_icons" || name == "labs.settings_rows_icons" {
+        return ControlError::new(
+            "unknown-setting",
+            "The row icons option was retired: every settings row shows its icon now.",
+        );
+    }
+    if name == "labs.sidebar_search" {
+        return ControlError::new(
+            "unknown-setting",
+            "Sidebar search is always on now: type in the sidebar's search field to search settings.",
         );
     }
     if let Some((_, replacement)) = RETIRED.iter().find(|(retired, _)| *retired == name) {
@@ -673,6 +698,15 @@ fn parse(key: &Key, raw: &str, shortcuts: &ShortcutRules) -> Result<Value, Contr
             }
             Ok(Value::String(trimmed.into()))
         }
+        Kind::Text if name == "screenshots.record_camera" => canonical_record_camera(raw)
+            .map(Value::String)
+            .ok_or_else(|| {
+                invalid(
+                    name,
+                    "expected `default` or a camera's stable ID (at most 256 bytes, no \
+                     control characters); camera on/off is chosen per recording",
+                )
+            }),
         Kind::Text => Ok(Value::String(raw.into())),
         Kind::Path => {
             let path = match trimmed.strip_prefix("~/") {
@@ -1978,6 +2012,31 @@ mod tests {
         let retention = get(&settings, "history_retention").unwrap();
         assert_eq!(retention[0].value, Value::String("week".into()));
         assert_eq!(retention[0].choices.len(), 5);
+    }
+
+    #[test]
+    fn retired_new_settings_window_keys_explain_themselves() {
+        let settings = AppSettings::default();
+        for (key, expected) in [
+            ("labs.new_settings_window", "new layout"),
+            ("labs.new_settings_window_icons", "shows its icon"),
+            ("labs.settings_rows", "flat groups"),
+            ("labs.settings_rows_icons", "shows its icon"),
+            ("labs.sidebar_search", "sidebar's search field"),
+        ] {
+            let error = get(&settings, key).unwrap_err();
+            assert_eq!(error.code, "unknown-setting", "{key}");
+            assert!(error.message.contains(expected), "{key}: {}", error.message);
+            assert!(
+                !error.message.contains("Did you mean"),
+                "{key}: {}",
+                error.message
+            );
+        }
+        assert!(
+            get(&settings, "labs.new_settings_window_agents_done").is_ok(),
+            "the agent setup's finished flag stays a setting"
+        );
     }
 
     #[test]

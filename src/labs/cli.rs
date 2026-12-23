@@ -62,10 +62,8 @@ pub fn run(command: Option<&LabsCommand>) -> Result<()> {
         return Ok(());
     }
     let feature = resolve(name, Feature::shipped)?;
-    if feature == Feature::UnifiedCapture && feature.card_owner() == Feature::Screenshots {
-        println!(
-            "Unified capture is built into Screenshots in dev builds. Use `hex labs on screenshots` or `hex labs off screenshots`."
-        );
+    if let Some(message) = dev_companion_redirect(feature) {
+        println!("{message}");
         return Ok(());
     }
     if let Some(lock) = feature.managed() {
@@ -111,6 +109,24 @@ pub fn run(command: Option<&LabsCommand>) -> Result<()> {
     Ok(())
 }
 
+/// Dev builds fold Unified capture and Auto-close screenshot cards into the
+/// Screenshots card, so `hex labs on|off` points to where their settings live
+/// instead of writing a switch the dev build ignores.
+fn dev_companion_redirect(feature: Feature) -> Option<&'static str> {
+    if feature.card_owner() != Feature::Screenshots {
+        return None;
+    }
+    match feature {
+        Feature::UnifiedCapture => Some(
+            "Unified capture is built into Screenshots in dev builds. Use `hex labs on screenshots` or `hex labs off screenshots`.",
+        ),
+        Feature::ScreenshotAutoClose => Some(
+            "Auto-close screenshot cards is inside Screenshots in dev builds. Use `hex settings set screenshots.auto_close true` or `hex settings set screenshots.auto_close false`.",
+        ),
+        _ => None,
+    }
+}
+
 /// Says why a lab just turned on can't work in this session (Labs › Live
 /// typing on a compositor that offers no input method).
 fn announce_note(feature: Feature, on: bool) {
@@ -143,7 +159,7 @@ fn live_typing_note() -> Option<&'static str> {
 
 /// The feature `name` names, if this OS has it and `reaches` admits it.
 /// Features that left Labs: `hex labs` still knows their names.
-const GRADUATED: [(&str, &str); 42] = [
+const GRADUATED: [(&str, &str); 43] = [
     (
         "meetings",
         "meetings graduated: turn on Meetings in the Meetings pane, or hex settings set meetings.enabled true",
@@ -305,12 +321,16 @@ const GRADUATED: [(&str, &str); 42] = [
         "paste-last-picker graduated: on macOS, tap Paste Last for the newest dictation or annotation, or hold it to pick another",
     ),
     (
+        "new-settings-window",
+        "new-settings-window graduated: flat groups, plainer names and one-click controls are in every settings view now",
+    ),
+    (
         "sidebar-search",
-        "sidebar-search moved into new-settings-window: turn on New settings window, or hex labs on new-settings-window",
+        "sidebar-search graduated: the sidebar's search field is always available now",
     ),
     (
         "settings-rows",
-        "settings-rows is called new-settings-window now: hex labs on new-settings-window",
+        "settings-rows graduated: flat groups, plainer names and one-click controls are in every settings view now",
     ),
 ];
 
@@ -360,7 +380,7 @@ fn list(settings: &AppSettings) -> String {
             },
             feature.audience().name(),
             if feature == Feature::Screenshots && Feature::UnifiedCapture.card_owner() == feature {
-                "Use unified capture for screenshots and recordings. Set labs.screenshot_auto_close to close cards after five seconds"
+                "Use unified capture for screenshots and recordings. Cards close after 30 seconds; set screenshots.auto_close off to keep them"
             } else {
                 feature.description()
             },
@@ -374,6 +394,22 @@ fn list(settings: &AppSettings) -> String {
 pub fn run_retired_experiments() -> Result<()> {
     println!("Experiments are now Labs: hex labs, hex labs on|off <feature>");
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn companion_screenshot_labs_redirect_in_dev_and_use_their_own_switch_in_stable() {
+    assert!(dev_companion_redirect(Feature::Screenshots).is_none());
+    assert!(
+        dev_companion_redirect(Feature::ScreenshotAutoClose)
+            .is_some_and(|message| message.contains("screenshots.auto_close"))
+    );
+    assert!(dev_companion_redirect(Feature::UnifiedCapture).is_some());
+    {
+        let _stable = crate::dev_build::pretend_stable();
+        assert!(dev_companion_redirect(Feature::ScreenshotAutoClose).is_none());
+        assert!(dev_companion_redirect(Feature::UnifiedCapture).is_none());
+    }
 }
 
 #[cfg(target_os = "macos")]

@@ -14,6 +14,7 @@ use color_eyre::eyre::{Result, WrapErr, eyre};
 use crate::transcription::models::{
     AUTO_LANGUAGE, ModelDefinition, ModelRuntime, TranscriptionSelection,
 };
+use crate::transcription::noisy_speech::Hearing;
 use crate::transcription::stream_tuning::{StreamCache, StreamMenus, StreamTuning};
 use crate::transcription::transcript::{Heard, TimestampLevel};
 
@@ -73,10 +74,12 @@ pub(crate) fn validate_gguf_artifact(
     }
     // Auto gates a hint, so it needs detection only from a model that takes
     // one: a no-hint head (Parakeet v3, Granite) hears the language itself,
-    // whatever its file's lang_detect metadata says.
+    // whatever its file's lang_detect metadata says, and a GigaAM language
+    // table runs its `auto` row when it gets no hint (#4209).
     if selection.language == AUTO_LANGUAGE
         && definition.accepts_language_hint
         && !supports_language_detect
+        && !super::definitions::has_auto_slot(architecture)
     {
         return Err(eyre!(
             "{} does not advertise automatic language detection",
@@ -712,7 +715,8 @@ impl OfflineGgufSession {
             if job_cancel().is_some_and(|cancel| cancel.is_cancelled()) {
                 return Err(eyre!("transcription was cancelled"));
             }
-            if !chunk_may_hold_speech(samples) {
+            let hearing = chunk_hearing(samples);
+            if hearing == Hearing::Silence {
                 tracing::info!(
                     chunk_ms = samples.len() / 16,
                     "skipped a chunk of a long clip with no speech"
@@ -723,7 +727,7 @@ impl OfflineGgufSession {
             crate::dictation::pad_for_parakeet(&mut chunk);
             let transcript = self.run(&chunk, options).wrap_err("transcription failed")?;
             let text = transcript.text.trim();
-            if !text.is_empty() {
+            if !text.is_empty() && hearing.keeps(text) {
                 output.push(text.to_string());
                 languages.push(transcript.language);
             }
@@ -766,7 +770,8 @@ impl OfflineGgufSession {
             if job_cancel().is_some_and(|cancel| cancel.is_cancelled()) {
                 return Err(eyre!("transcription was cancelled"));
             }
-            if !chunk_may_hold_speech(samples) {
+            let hearing = chunk_hearing(samples);
+            if hearing == Hearing::Silence {
                 tracing::info!(
                     chunk_ms = samples.len() / 16,
                     "skipped a chunk of a long clip with no speech"
@@ -777,6 +782,9 @@ impl OfflineGgufSession {
             crate::dictation::pad_for_parakeet(&mut chunk);
             let transcript = self.run(&chunk, options).wrap_err("transcription failed")?;
             let text = transcript.text.trim();
+            if !hearing.keeps(text) {
+                continue;
+            }
             if !text.is_empty() {
                 texts.push(text.to_string());
             }
@@ -981,6 +989,18 @@ fn trimmed_audio<'a>(
 /// (#968). Without the detector every chunk runs.
 pub(crate) fn chunk_may_hold_speech(samples: &[f32]) -> bool {
     crate::transcription::speech_detector::contains_speech(samples) != Some(false)
+}
+
+/// How a whole clip or one chunk of a long clip reaches the model:
+/// [`chunk_may_hold_speech`], or, when the detector heard nothing, a second
+/// of speech over steady background noise it missed (#4284). A decode of
+/// the latter that is only a stock phrase is dropped ([`Hearing::keeps`]).
+pub(crate) fn chunk_hearing(samples: &[f32]) -> Hearing {
+    Hearing::of(
+        !chunk_may_hold_speech(samples),
+        samples,
+        crate::transcription::noisy_speech::CLIP,
+    )
 }
 
 /// Whether `error` is a decode stopped at its output limit. A decoder that

@@ -9,6 +9,7 @@
 
 use std::collections::VecDeque;
 mod held_model;
+mod idle;
 mod model_lease;
 #[cfg(not(target_os = "macos"))]
 mod ocr;
@@ -87,8 +88,6 @@ const JOB_SECONDS_PER_AUDIO_SECOND: u32 = 8;
 /// How often a waiter whose job has not started checks whether the job ahead
 /// of it timed out, leaving the engine wedged.
 const QUEUE_POLL: Duration = Duration::from_millis(250);
-/// How often an idle engine looks again at Labs › Free memory when idle.
-const IDLE_RECHECK: Duration = Duration::from_secs(30);
 /// How long dropping the engine waits for its thread. A native run that cannot
 /// be aborted is left to finish on its own.
 const SHUTDOWN_DEADLINE: Duration = Duration::from_secs(10);
@@ -1287,56 +1286,6 @@ impl Worker {
         }
     }
 
-    /// The next command. With Labs › Free memory when idle on, it unloads
-    /// the model once nothing has used it for the chosen time and nothing
-    /// records (a dictation or a meeting); between commands no request runs.
-    fn wait(&mut self, commands: &Receiver<Command>) -> Option<Command> {
-        loop {
-            let Some(after) = crate::labs::unload_idle() else {
-                // Settings may turn it on meanwhile.
-                match commands.recv_timeout(IDLE_RECHECK) {
-                    Ok(command) => return Some(command),
-                    Err(RecvTimeoutError::Timeout) => {
-                        // An idle tick, so a toggle change while nothing
-                        // records reaches the model before a capture opens.
-                        if !recording() {
-                            self.refresh_stream();
-                        }
-                        continue;
-                    }
-                    Err(RecvTimeoutError::Disconnected) => return None,
-                }
-            };
-            let idle = self.idle_since.elapsed();
-            let wait = after
-                .saturating_sub(idle)
-                .clamp(Duration::from_millis(1), IDLE_RECHECK);
-            match commands.recv_timeout(wait) {
-                Ok(command) => return Some(command),
-                Err(RecvTimeoutError::Disconnected) => return None,
-                Err(RecvTimeoutError::Timeout) => {
-                    if !recording() {
-                        self.refresh_stream();
-                        if self.idle_since.elapsed() >= after {
-                            self.park();
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /// Unloads a loaded GGUF model, freeing its memory, and keeps its
-    /// selection to reload. Apple Speech stays: it holds no model of Hex's.
-    fn park(&mut self) {
-        let Some(selection) = self.slot.park() else {
-            return;
-        };
-        tracing::info!(model = ?selection.model, "unloaded the idle speech model");
-        // The device goes with the model: `hex status` must not keep naming it.
-        self.publish_slot();
-    }
-
     /// Adopts a changed Labs › Faster live text or env geometry while
     /// nothing records. A loaded model re-probes; an unloaded one takes the
     /// change when it next loads, and one the gated probe never cleared
@@ -1547,12 +1496,15 @@ impl Worker {
             job.finish(Err(reason));
             return;
         };
+        // Kept to check a stock phrase against: only a clip the detector
+        // heard nothing in loses one (#4284).
+        let audio = clip.clone();
         let result = crate::transcription::gguf_session::with_job_cancel(&job.cancel, || {
             offline(model, clip)
         })
         .map(|heard| Transcribed {
             model: model_id(model),
-            text: heard.text.trim().to_string(),
+            text: keep_heard(&audio, heard.text.trim()),
             language: heard.language,
             ocr_prompt: heard.ocr_prompt,
             source,
@@ -1564,9 +1516,43 @@ impl Worker {
     }
 }
 
+/// `text` decoded from the whole `clip`, or nothing when it is only a stock
+/// phrase from a clip kept by its level over steady noise alone, which the
+/// speech detector heard nothing in (#4284, #3573).
+fn keep_heard(clip: &[f32], text: &str) -> String {
+    let invented = crate::transcription::subtitle_credits::is_silence_phrase(text)
+        && !crate::transcription::noisy_speech::Hearing::of(
+            pause_chunks::detector_heard_nothing(clip),
+            clip,
+            crate::transcription::noisy_speech::CLIP,
+        )
+        .keeps(text);
+    if invented {
+        String::new()
+    } else {
+        text.to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stock_phrase_from_a_clip_kept_over_steady_noise_is_dropped() {
+        use crate::transcription::pause_segmenter::tests::noise;
+        let mut seed = 19;
+        let mut clip = noise(1_000, -27.0, &mut seed);
+        clip.extend(noise(2_000, -22.0, &mut seed));
+        clip.extend(noise(1_000, -27.0, &mut seed));
+        {
+            let _detector = crate::transcription::speech_detector::override_for_test(Some(false));
+            assert_eq!(keep_heard(&clip, "Thank you."), "");
+            assert_eq!(keep_heard(&clip, "or the left"), "or the left");
+        }
+        let _detector = crate::transcription::speech_detector::override_for_test(Some(true));
+        assert_eq!(keep_heard(&clip, "Thank you."), "Thank you.");
+    }
 
     #[test]
     fn source_labels_distinguish_fallbacks() {

@@ -47,6 +47,7 @@ hex
 │   ├── record [--title T]         as the menu bar's Record Meeting; needs meetings.enabled
 │   │                              (busy while the last meeting stops or transcribes)
 │   ├── stop                       Stop & Transcribe; unchanged once it is stopping
+│   ├── mute|unmute [--id ID]      Labs (macOS): leave the recording's microphone out or bring it back (below)
 │   ├── copy-last                  copy the last meeting transcript to the clipboard
 │   ├── delete <id>                move a finished meeting's Markdown and recording to the Trash
 │   ├── import <file> [--title T] [--started-at TIME]  Labs (macOS): import an audio file as a meeting (below)
@@ -243,7 +244,9 @@ it, then the piece is tried again. Otherwise the command answers
 `model-unavailable` and names `hex model install`.
 
 The service skips silence (a piece the speech detector hears nothing in, once
-it is installed), and only a file with no speech at all answers `no-speech`
+it is installed, unless a second of it rises clearly over a steady background
+noise such as a fan; a stock phrase like "Thank you." decoded from such a piece
+is dropped), and only a file with no speech at all answers `no-speech`
 (exit 4). stdout carries only the transcript or the `--json` reply (the same
 `transcript` status `dictation stop --print` uses); a progress line goes to
 stderr only when it is a terminal. Ctrl-C ends the command and its service,
@@ -439,6 +442,21 @@ whatever is recording, as before. A `meetings record` reply sent once the
 recording has started carries that id as `"id"` (`--json`), ready for
 `meetings stop --id`; the reply sent after 8 s without a confirmed recording
 has no `"id"`.
+
+`meetings mute` and `meetings unmute` (`meeting-microphone` with `"muted"`
+and an optional `"id"`; Labs › Mute the microphone while recording,
+`labs.meeting_microphone_mute`, macOS) are the recording capsule's
+microphone switch: the recording leaves your microphone out, or takes it
+back, while the call's audio keeps recording. `--id` acts only on that
+meeting, as for `meetings stop --id`. Either answers at once; `changed` is
+false when the microphone was already so. Each recording starts with the
+microphone in, and the switch clears when it ends. So a caller never wrongly
+believes the microphone is muted, nothing changes and the command exits 1
+when the lab is off (`disabled`), Meetings is off (`feature-off`), no meeting
+is recording (`not-recording`), the meeting is still starting or is stopping
+(`busy`), or another meeting than `--id` records (`meeting-mismatch`). Linux
+and Windows answer `disabled`. While a meeting records or stops with the lab
+on, `hex status --json` reports `meeting.microphone_muted`.
 
 `meetings delete <id>` is the Meetings pane's Delete, carried out by the
 running Hex on every OS: it moves the meeting's exported Markdown, any
@@ -649,6 +667,7 @@ dictation {action, print?, raw?}                 action: start | stop | toggle |
 paste-last
 typed-text
 meeting-record {title?} | meeting-stop {id?} | meeting-copy-last | meeting-delete {id}
+meeting-microphone {muted, id?}                  Labs › Mute the microphone while recording; macOS
 meeting-retranscribe {id, language?} | meeting-retranscribe-cancel {id} | meeting-restore-transcript {id}
 meeting-import {path, title?, started_at_ms?}     path absolute; macOS
 settings-get {key?} | settings-set {key, value} | settings-apply {values}
@@ -743,6 +762,9 @@ meeting.id          the recording's meeting id while recording or stopping (and,
 meeting.started_at_ms  Unix epoch milliseconds the recording started, the same on every poll,
                     while recording or stopping with Labs › Meeting status in the API on;
                     absent otherwise
+meeting.microphone_muted  whether the recording leaves the microphone out, while recording or
+                    stopping with Labs › Mute the microphone while recording on (macOS);
+                    absent otherwise
 meeting.transcription  {"transcribed_ms", "total_ms"} while transcribing with Labs › Meeting
                     status in the API on and audio left to read; absent otherwise
 model               the saved selection; installed is about that model
@@ -778,7 +800,7 @@ shortcut-in-use        another Hex shortcut already uses that binding
 not-found              no such capture (or no readable supported annotation manifest), no meeting with that id,
                        or no connected microphone for `dictation --mic`
 meeting-recording      deleting a meeting that is still recording
-meeting-mismatch       `meeting-stop` named an id, but another meeting (or one still
+meeting-mismatch       `meeting-stop` or `meeting-microphone` named an id, but another meeting (or one still
                        starting) is recording; it keeps recording
 meeting-transcribing   deleting a meeting that is still transcribing
 meeting-notes          deleting a meeting while Hex writes its notes
@@ -803,7 +825,8 @@ busy                   something is in progress (recording, a meeting stopping o
 resource-exhausted     a running Hex refused a `hex transcribe` piece as too large or too long
 discarded              `stop` dropped the clip: no audio yet, or silent; nothing transcribes
 no-speech              `dictation start --print` or `stop --print` heard no speech, or `hex transcribe`'s file had none; nothing printed (exit 4)
-not-recording          `dictation stop --print` with nothing recording
+not-recording          `dictation stop --print` with nothing recording, or `meeting-microphone`
+                       with no meeting recording
 unavailable            a part of Hex the command needs isn't available
 unsupported            this build or OS can't do it (e.g. restart from a development binary)
 failed                 Hex tried and failed (the message has the cause)
@@ -914,7 +937,7 @@ support this lab.
   excluded calendars) take the JSON value the file stores.
 - `ui_language` takes `en`, `pl`, `zh` (Simplified Chinese), `zh-Hant`
   (Traditional Chinese), `ja`, `de`, `es`, `uk`, `pt`, `fr`, `ru`, `hu`,
-  `tr`, or `none` (follow the system language), the same languages Settings offers.
+  `tr`, `it`, `nl`, or `none` (follow the system language), the same languages Settings offers.
   Following the system, a Chinese locale with the Hant script or the TW, HK,
   or MO region shows Traditional Chinese; other Chinese locales show
   Simplified.
@@ -975,6 +998,23 @@ support this lab.
   `screenshots.folder` (default `<Pictures>/Hex` on macOS, Windows and
   Linux). `screenshots.record_microphone` is `none` (None) or `default`
   (Same as dictation), plus an input device's name on macOS.
+- On macOS, `screenshots.record_camera` selects the camera recordings use:
+  `default` (the system default camera, and the default) or a camera's
+  stable ID from the recording controls. It remembers only the selection
+  and never turns the camera on; the camera starts off for every recording.
+  `screenshots.record_camera_frame` chooses the camera overlay's shape:
+  `circle` (default), `square`, or `portrait`. Values are trimmed and
+  bounded, and `record_camera` refuses on/off words (`none`, `on`, `off`,
+  `true`, `false`) and control characters. Both keys work in stable and dev
+  builds.
+- On macOS with Screenshots and Screen recording enabled,
+  `screenshots.show_clicks` and `screenshots.show_shortcuts` control whether
+  the recording controls show the click and keyboard shortcut tiles. Both
+  default to `true`. Each effect starts off for every recording. Hiding a
+  tile turns its effect off; showing it again leaves the effect off.
+  The **Recording effects** switches apply to the current take. Turning an
+  effect off keeps its tile visible. Turning on an effect with a hidden
+  tile also saves the preference to show that tile.
 - On macOS, recording's dev-build outputs are `screenshots.record_save_file`
   (on by default), `screenshots.record_copy_file` (off by default),
   `screenshots.record_quick_access` (on by default), and
