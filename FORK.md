@@ -538,7 +538,7 @@ Hex must be running; otherwise the notification says so.
 ### Nightly vocabulary upkeep
 
 Transcription reads only the front of the vocabulary: Whisper, Qwen3-ASR, and QwenCleo the first terms that
-fit 500 characters (one shared budget since v3.9.0), a Kiita import 400 (`src/fork/kiita.rs`), Parakeet the first 64 terms unless `vocabulary_boost` is `off`
+fit 500 characters (one shared budget since v3.9.0), a Kiita import 400 (`src/fork/kiita.rs`), Parakeet the first 128 terms unless `vocabulary_boost` is `off`
 (`src/dictation/vocabulary.rs`). The rest still serves rewriting and search. The 22:00 automation
 runs `fork/vocabulary.py` from `~/.hex-fork/repo` before `fork/daily.sh` to keep the most used terms in front
 and to add new ones; `fork/daily.sh` then copies the result to the iPhone (see "The Mac's vocabulary on
@@ -561,7 +561,7 @@ misheard spellings that recur, and passes them as `--add` (`{"add": [{"term", "s
    script added in the last 30 days (up to 200 characters of the front), then Derek's own terms,
    then imported terms and older script terms, each group in its current order.
 
-The front takes ranked terms while they fit (64 terms, or the characters left, passing over a term
+The front takes ranked terms while they fit (128 terms, or the characters left, passing over a term
 too long for what is left), so the model reads exactly the planned terms. `hex vocabulary add`
 appends, so `apply` moves the fewest terms to the end (`remove`, then `add` with the same
 spellings) that leave the planned front first; terms inside the front keep their order. It writes

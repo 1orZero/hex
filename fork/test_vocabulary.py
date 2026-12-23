@@ -63,7 +63,7 @@ class VocabularySettingsTest(unittest.TestCase):
             plan = json.loads(proc.stdout)
             self.assertTrue(plan["biasing"])
             self.assertEqual(plan["vocabulary_boost"], "normal")
-            self.assertEqual(plan["front_rule"], {"unit": "terms", "limit": 64})
+            self.assertEqual(plan["front_rule"], {"unit": "terms", "limit": 128})
             self.assertFalse(plan["write"])
             self.assertNotIn("settings get labs.vocabulary_biasing", calls)
 
@@ -80,7 +80,7 @@ class VocabularySettingsTest(unittest.TestCase):
         plan = json.loads(proc.stdout)
         self.assertIsNone(plan["vocabulary_boost"])
         self.assertTrue(plan["biasing"])
-        self.assertEqual(plan["front_rule"], {"unit": "terms", "limit": 64})
+        self.assertEqual(plan["front_rule"], {"unit": "terms", "limit": 128})
 
     def test_other_hex_failures_still_stop(self):
         proc, _ = self.run_script("plan", (1, {"version": 4, "status": "error", "code": "qa-not-running", "message": "Hex isn't running"}))
