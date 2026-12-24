@@ -57,8 +57,9 @@ fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|error| error.into_inner())
 }
 
-/// Every paste into another app (`Paster::insert_text`), before it lands:
-/// `text` as asked, and whether it continues the paste before it.
+/// Every paste that landed in another app (`Paster::insert_text`): `text` as
+/// asked, and whether it continued the paste before it. A paste that failed
+/// reports nothing, so History keeps its dictation as a new entry.
 pub(crate) fn paste(text: &str, joined: bool) {
     state().note_paste(text, joined);
 }
