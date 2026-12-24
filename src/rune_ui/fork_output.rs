@@ -91,3 +91,38 @@ fn jev_row(ui: &Ui, p: Paint) -> El {
 pub(in crate::rune_ui) fn poll(ui: &mut Ui, tx: &mut Tx) -> bool {
     jev_key::poll(ui, tx)
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::rune_ui::picker::fork_dropline::tests::{element, window};
+
+    /// 轉換選項 follows Every dictation and lines up with it, in the default
+    /// window and in Labs › New settings window.
+    #[test]
+    fn the_section_follows_every_dictation_in_both_windows() {
+        for new_settings in [false, true] {
+            let rt = window("output", new_settings);
+            let every = element(&rt, "every-dictation");
+            let fork = element(&rt, "fork-switches");
+            let (parent, _) = every.path.rsplit_once('/').unwrap();
+            let below = rt
+                .elements()
+                .into_iter()
+                .filter(|e| e.path.rsplit_once('/').is_some_and(|(p, _)| p == parent))
+                .filter(|e| e.rect[1] > every.rect[1])
+                .min_by(|a, b| a.rect[1].total_cmp(&b.rect[1]))
+                .unwrap();
+            assert_eq!(below.path, fork.path, "new settings: {new_settings}");
+            for part in ["header", "card"] {
+                assert_eq!(
+                    element(&rt, &format!("every-dictation/{part}")).rect[0],
+                    element(&rt, &format!("fork-switches/{part}")).rect[0],
+                    "{part}, new settings: {new_settings}"
+                );
+            }
+            for key in ["fork-screen-text", "fork-jev", "fork-jev-key"] {
+                assert!(element(&rt, key).path.starts_with(&fork.path), "{key}");
+            }
+        }
+    }
+}
