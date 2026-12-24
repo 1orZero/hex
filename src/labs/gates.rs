@@ -678,6 +678,15 @@ pub fn screenshot_copy_closes() -> bool {
     screenshots() && feature_on(Feature::ScreenshotCopyCloses)
 }
 
+/// Labs › Draw with Shift alone: holding Shift alone during a HUD screen
+/// recording draws timed ink as the pointer moves, without a click (macOS;
+/// read as the recording overlay publishes each scene). Needs Labs ›
+/// Screenshots, which owns the recording HUD.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn recording_shift_ink() -> bool {
+    screenshots() && feature_on(Feature::RecordingShiftInk)
+}
+
 /// Labs › Unified capture: one capture bar for screenshots and recordings,
 /// a finer crosshair, and Shift to annotate (macOS).
 /// Needs Labs › Screenshots, which owns the picker, shortcuts, and cards; a
@@ -740,6 +749,13 @@ pub fn calendar_menu() -> bool {
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn hide_unanswered_invites() -> bool {
     feature_on(Feature::HideUnansweredInvites)
+}
+
+/// Google Meet calls joined from Hex name the calendar's Google account
+/// (macOS; read each time a call is opened).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn meet_calendar_account() -> bool {
+    feature_on(Feature::MeetCalendarAccount)
 }
 
 /// A physical Caps Lock press starts and stops dictation, and its light

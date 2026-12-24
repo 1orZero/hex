@@ -411,7 +411,8 @@ unmanaged development Hex instead; without one it forwards to the installed Hex.
 ## Dictate
 
 Hold **Alt-Space**, speak, then release. Double-tap the shortcut to keep
-recording, and press the same chord again to finish. **Shortcut mode** picks how the shortcut
+recording (a first press held 300 ms or longer is a hold, never the first
+tap), and press the same chord again to finish. **Shortcut mode** picks how the shortcut
 triggers: **Hold or double-tap** (the default), **Hold**, **Tap** (starts and
 stops with single presses), or **Double-tap** (waits for two complete taps,
 and needs a shortcut with a key).
@@ -436,6 +437,19 @@ only with accessibility turned on: launch them with
 `--force-renderer-accessibility` (for example in
 `~/.config/chrome-flags.conf`), or run a screen reader. Without it, the
 application rule applies. Completed dictations are kept in History.
+
+Meetings reads a browser call's page the same way, from every window of the
+browser holding the microphone (found by process, since GNOME and KDE name no
+focused window and a call often runs behind another app). A call on a known
+site (Google Meet, Teams, Zoom on the web…) is then named after it and follows
+its own choice or the default, Always record included. When the pages can't be
+read (Chrome without `--force-renderer-accessibility`), a window title can
+still name a Google Meet call ("Meet - abc-defg-hij"; Chrome's English notes
+such as "Microphone recording" are left out). Other calls in such a browser
+are offered as a "Browser call" after 20 s, as before. A Flatpak or Snap
+browser's windows may not be found, since its accessibility connection can
+belong to its sandbox's proxy rather than the browser; its calls are offered
+the same way.
 
 **Turn off the mic when not dictating** (General) releases the microphone between dictations; it then opens
 on the shortcut press without pre-roll. **While dictating** can mute the default

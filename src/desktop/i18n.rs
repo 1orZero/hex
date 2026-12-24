@@ -44,6 +44,7 @@ mod labs;
 mod last_session;
 mod local_ocr;
 mod meet_app;
+mod meet_calendar_account;
 mod meeting_audio_source;
 mod meeting_events;
 mod meeting_exclude_dictation;
@@ -68,6 +69,7 @@ mod paste_inspector;
 mod portuguese;
 mod recording_editor;
 mod recording_hud;
+mod recording_shift_ink;
 mod rise_and_fall;
 mod routing;
 mod russian;
@@ -428,6 +430,7 @@ pub(super) fn all_translations() -> impl Iterator<Item = &'static (&'static str,
         shortcut_screens::TRANSLATIONS,
         navigation::TRANSLATIONS,
         screenshot_copy_closes::TRANSLATIONS,
+        recording_shift_ink::TRANSLATIONS,
         shortcuts::TRANSLATIONS,
         compositor_shortcuts::TRANSLATIONS,
         history_actions::TRANSLATIONS,
@@ -439,6 +442,7 @@ pub(super) fn all_translations() -> impl Iterator<Item = &'static (&'static str,
         sound_server::TRANSLATIONS,
         toggle_stop_immediately::TRANSLATIONS,
         hide_unanswered_invites::TRANSLATIONS,
+        meet_calendar_account::TRANSLATIONS,
         translate_lab::TRANSLATIONS,
         local_ocr::TRANSLATIONS,
         recording_hud::TRANSLATIONS,

@@ -390,9 +390,22 @@ pub(super) const KEYS: &[Key] = &[
          that sounds the same take their Vocabulary spelling",
     ),
     key(
+        "labs.new_settings_window",
+        Kind::Bool,
+        "Labs: every settings view in flat groups, with General grouped by job, plainer names \
+         and one-click controls",
+    ),
+    key(
+        "labs.new_settings_window_icons",
+        Kind::Choice(&["all", "limited", "none"]),
+        "Labs: which rows lead with an icon in New settings window: all, limited (only General's \
+         Transcription, App and Agents) or none",
+    ),
+    key(
         "labs.new_settings_window_agents_done",
         Kind::Bool,
-        "The agent setup on General is finished, so its steps fold away",
+        "Labs: New settings window's agent setup on General is finished, so its steps fold \
+         away",
     ),
     key(
         "labs.only_my_languages",
@@ -518,8 +531,8 @@ pub(super) const KEYS: &[Key] = &[
     key(
         "labs.tech_words",
         Kind::Bool,
-        "Labs: write common tech terms the standard way in English dictations (spoken \"a p i\" \
-         becomes API, \"github\" becomes GitHub), without an AI model",
+        "Labs: write common tech terms the standard way in English, French, and Italian \
+         dictations (spoken \"a p i\" becomes API, \"github\" becomes GitHub), without an AI model",
     ),
     key(
         "labs.italian_cleanup",
@@ -836,6 +849,11 @@ pub(super) const KEYS: &[Key] = &[
         "Labs: with Screenshots on, Copy (Cmd-C) in the screenshot editor closes the editor once the edited picture is on the clipboard and dismisses the card it was opened from; a failed copy keeps the editor open, and off, the editor stays open after Copy (macOS)",
     ),
     key(
+        "labs.recording_shift_ink",
+        Kind::Bool,
+        "Labs: with Screenshots on, holding Shift alone during a screen recording draws short-lived ink as the pointer moves over the recorded area, without clicking; the ink ends when Shift is released, and off, Shift ink needs a click and drag (macOS)",
+    ),
+    key(
         "labs.unified_capture",
         Kind::Bool,
         "Labs: with Screenshots on, use one capture bar for screenshots and recordings and hold Shift to annotate. Dev builds include this with Screenshots regardless of this saved switch (macOS)",
@@ -985,6 +1003,13 @@ pub(super) const KEYS: &[Key] = &[
         "Labs: calendar invitations you haven't accepted, declined, or marked maybe stay out of \
          upcoming meetings, reminders, and call matching (macOS, with Meetings on and a calendar \
          connected)",
+    ),
+    key(
+        "labs.meet_calendar_account",
+        Kind::Bool,
+        "Labs: Google Meet calls joined from a reminder or the menu bar open in the Google \
+         account of the event's calendar, when the account names an address; otherwise the link \
+         opens unchanged (macOS, with Meetings on and a calendar connected)",
     ),
     key(
         "labs.pause_menu",
