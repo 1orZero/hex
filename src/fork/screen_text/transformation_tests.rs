@@ -31,7 +31,9 @@ fn transformed(context: ContextSnapshot) -> serde_json::Value {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!("hex-qa-screen-lines-{unique}"));
+    // Each test is its own process, and two can start in the same clock tick.
+    let pid = std::process::id();
+    let root = std::env::temp_dir().join(format!("hex-qa-screen-lines-{pid}-{unique}"));
     let workspace = root.join("hex");
     fs::create_dir_all(&workspace).unwrap();
     fs::write(workspace.join("hex.config.ts"), CONFIG).unwrap();
