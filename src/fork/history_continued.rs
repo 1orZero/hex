@@ -57,6 +57,14 @@ fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|error| error.into_inner())
 }
 
+/// Every paste into another app (`Paster::insert_text`), before it is tried:
+/// a paste that landed earlier and that no dictation recorded (Paste Last, an
+/// Annotate paste) is forgotten, so a dictation whose paste fails never takes
+/// it for its own.
+pub(crate) fn begin() {
+    state().paste = None;
+}
+
 /// Every paste that landed in another app (`Paster::insert_text`): `text` as
 /// asked, and whether it continued the paste before it. A paste that failed
 /// reports nothing, so History keeps its dictation as a new entry.

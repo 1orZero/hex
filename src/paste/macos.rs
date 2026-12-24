@@ -302,6 +302,7 @@ impl Paster {
         note_paste();
         let revision = self.activity.revision();
         let joinable = !matches!(mode, PasteMode::Standalone);
+        crate::history::fork_continued::begin();
         let fork_text = text;
         let fork_joined = self.continuation.join(revision, joinable, text).is_some();
         let text = self
