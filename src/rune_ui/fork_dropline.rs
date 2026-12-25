@@ -202,30 +202,50 @@ mod macos {
     /// to that service and falls back to the local model; off, the local
     /// model alone. Turning one on turns the other off.
     pub(in crate::rune_ui) fn general_rows(ui: &Ui, p: Paint) -> Vec<CardRow> {
+        #[cfg(test)]
+        if DRAWN_FOR_TEST.get() {
+            return switch_rows(p, Some(false), Some(false));
+        }
         if !ui.live() {
             return Vec::new();
         }
+        switch_rows(
+            p,
+            dropline::provider().map(|_| dropline::selected()),
+            service::provider().map(|_| service::selected()),
+        )
+    }
+
+    #[cfg(test)]
+    thread_local! {
+        /// Draws both switches in a fixture window, which has no saved service.
+        pub(super) static DRAWN_FOR_TEST: std::cell::Cell<bool> =
+            const { std::cell::Cell::new(false) };
+    }
+
+    /// A switch for each service that is set up, on while it is selected.
+    fn switch_rows(p: Paint, dropline_on: Option<bool>, qwen3_on: Option<bool>) -> Vec<CardRow> {
         let mut rows = Vec::new();
-        if dropline::provider().is_some() {
+        if let Some(on) = dropline_on {
             rows.push(
                 switch_row(
                     p,
                     "fork-dropline-switch",
                     "使用 Dropline 辨識",
-                    dropline::selected(),
+                    on,
                     dropline::select,
                     SWITCH_ERROR,
                 )
                 .into(),
             );
         }
-        if service::provider().is_some() {
+        if let Some(on) = qwen3_on {
             rows.push(
                 switch_row(
                     p,
                     "fork-qwen3-switch",
                     "使用 Qwen 辨識",
-                    service::selected(),
+                    on,
                     service::select,
                     QWEN3_SWITCH_ERROR,
                 )
@@ -561,8 +581,104 @@ mod macos {
 }
 
 #[cfg(all(test, target_os = "macos"))]
-mod tests {
-    /// General places rows by key prefix; an unplaced switch drops to More.
+pub(in crate::rune_ui) mod tests {
+    use rune::text::TextSystem;
+    use rune::{ElementInfo, Env, Runtime};
+
+    use crate::rune_ui::Ui;
+
+    /// A scene's window, as the default one or as Labs › New settings window.
+    pub(in crate::rune_ui) fn window(scene: &str, new_settings: bool) -> Runtime<Ui> {
+        let mut ui = Ui::with(
+            Default::default(),
+            crate::rune_ui::Service::Fixture(Vec::new()),
+        );
+        let (_, apply) = crate::rune_ui::SCENES
+            .iter()
+            .find(|(name, _)| *name == scene)
+            .unwrap();
+        apply(&mut ui);
+        ui.settings.labs.new_settings_window = new_settings;
+        let env = Env {
+            system_dark: false,
+            scale: 2.0,
+        };
+        let text = TextSystem::new(rune_theme_opencode::FONTS, rune_theme_opencode::FAMILIES);
+        let mut rt = crate::rune_ui::offscreen::runtime(
+            ui,
+            crate::rune_ui::view,
+            (980.0, 1720.0),
+            env,
+            text,
+        );
+        rt.settle_all();
+        rt.frame(0.0);
+        rt
+    }
+
+    pub(in crate::rune_ui) fn element(rt: &Runtime<Ui>, key: &str) -> ElementInfo {
+        let suffix = format!("/{key}");
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key) || e.path.ends_with(&suffix))
+            .unwrap_or_else(|| panic!("no element {key}"))
+    }
+
+    /// Both windows draw General's rows from `basics_rows`, the default one
+    /// in that order and the Labs one by key prefix.
+    #[test]
+    fn cloud_switches_follow_the_speech_model_row_in_both_windows() {
+        super::macos::DRAWN_FOR_TEST.set(true);
+        for new_settings in [false, true] {
+            let rt = window("mac-settings", new_settings);
+            let rows: Vec<ElementInfo> = rt
+                .elements()
+                .into_iter()
+                .filter(|e| e.test_id.as_deref() == Some(crate::rune_ui::controls::SETTING_ROW))
+                .collect();
+            let at = |key: &str| {
+                rows.iter()
+                    .position(|e| e.key.as_deref() == Some(key))
+                    .unwrap_or_else(|| panic!("no row {key} (new settings: {new_settings})"))
+            };
+            let model = at("transcription");
+            let keys: Vec<_> = rows[model..model + 3]
+                .iter()
+                .map(|e| e.key.clone())
+                .collect();
+            assert_eq!(
+                keys,
+                ["transcription", "fork-dropline-switch", "fork-qwen3-switch"]
+                    .map(|key| Some(key.to_string())),
+                "new settings: {new_settings}"
+            );
+            let card = |index: usize| rows[index].path.rsplit_once('/').unwrap().0.to_string();
+            assert_eq!(card(model), card(model + 2), "new settings: {new_settings}");
+            assert!(rows[model].rect[1] < rows[model + 1].rect[1]);
+            assert!(rows[model + 1].rect[1] < rows[model + 2].rect[1]);
+        }
+    }
+
+    /// Renders General with both cloud switches, and Output, in each window
+    /// to `HEX_FORK_SETTINGS_SNAPS/fork-<pane>-<window>.png`.
+    #[test]
+    #[ignore = "set HEX_FORK_SETTINGS_SNAPS to a folder; needs a GPU"]
+    fn snapshots() {
+        let folder = std::path::PathBuf::from(std::env::var("HEX_FORK_SETTINGS_SNAPS").unwrap());
+        let gpu = rune::render::Gpu::try_new(rune::render::Gpu::instance(), None).unwrap();
+        super::macos::DRAWN_FOR_TEST.set(true);
+        for (pane, scene) in [("general", "mac-settings"), ("output", "output")] {
+            for (name, new_settings) in [("default", false), ("labs", true)] {
+                let mut rt = window(scene, new_settings);
+                let pixels = crate::rune_ui::offscreen::draw(&gpu, &mut rt, 1960, 3440);
+                let path = folder.join(format!("fork-{pane}-{name}.png"));
+                rune::render::write_png(&path, 1960, 3440, &pixels).unwrap();
+            }
+        }
+    }
+
+    /// Labs › New settings window places rows by key prefix; an unplaced
+    /// switch drops to More.
     #[test]
     fn cloud_switches_sit_in_the_transcription_group() {
         for key in ["fork-dropline-switch", "fork-qwen3-switch"] {

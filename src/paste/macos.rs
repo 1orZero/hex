@@ -302,10 +302,9 @@ impl Paster {
         note_paste();
         let revision = self.activity.revision();
         let joinable = !matches!(mode, PasteMode::Standalone);
-        crate::history::fork_continued::paste(
-            text,
-            self.continuation.join(revision, joinable, text).is_some(),
-        );
+        crate::history::fork_continued::begin();
+        let fork_text = text;
+        let fork_joined = self.continuation.join(revision, joinable, text).is_some();
         let text = self
             .continuation
             .join(revision, joinable, text)
@@ -336,6 +335,7 @@ impl Paster {
             }
         }
         self.continuation.record(revision, joinable, text.clone());
+        crate::history::fork_continued::paste(fork_text, fork_joined);
         Ok(text)
     }
 
