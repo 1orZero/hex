@@ -264,6 +264,15 @@ heard no speech, so the dictation inserts nothing and does not fall back.
   characters that were already distinctly traditional. This distinguishes `干擾` from `干燥` without
   treating either spelling as a rule for every name or phrase. Local and fallback transcripts bypass
   this parser.
+- `answer` in `src/fork/dropline.rs` corrects every cloud answer (Dropline and the three Qwen models) as a
+  local whole-clip run of a prompt model is corrected in `gguf_session`: each listed "Misheard as" spelling
+  becomes its term (`vocabulary::correct_sounds_like`), then, only while Labs › Sound-alike vocabulary is
+  on, `vocabulary::correct_sound_alikes` runs in the language the dictation asked for. Neither runs while
+  the Vocabulary boost is Off. Both read the focused mode's terms (`vocabulary::for_dictation`), as the
+  local run does. The answer is already Traditional Chinese, so a Traditional spelling matches it. A local
+  fallback's text was corrected by its own run and is not corrected again. Live text and meetings
+  through Dropline (`dropline::meeting`) are not corrected. `vocabulary.rs` is unchanged: the fork calls
+  its existing functions on a `transcribe_cpp::Transcript` that holds only the text.
 - No other speech model runs while Dropline is selected: a hotkey capture opens no local live stream, and
   the local model transcribes the finished clip only after Dropline fails. The local model stays loaded for
   that fallback. General and the model picker show the last fallback.
@@ -364,7 +373,8 @@ with the key and stores nothing when that fails. Only `dashscope.aliyuncs.com` a
   session lingers until the next recording or 15 s idle; a local API clip that begins with the very same
   16,000 samples within 5 s would then be handed to it. Real microphone audio never repeats exactly.
 - Both new models send the vocabulary as `parameters.vocabulary` (each word at weight 5, at most 2,000
-  words of at most 64 characters); results are converted to Traditional Chinese like Dropline's.
+  words of at most 64 characters); results are converted to Traditional Chinese and take the vocabulary's spellings like
+  Dropline's (Dropline private API › Mac).
 - Limits: batch and Qwen3 clips stop at 298 s after pause shortening (and Qwen3 at 10 MiB of Data URI);
   each wait is 10 s plus 1 ms per 30 Ogg bytes, within a 25 s budget per dictation. 502, 503, 504 and
   network errors are sent once more when 5 s of the budget is left; timeouts, 429, refused keys, and too
