@@ -291,9 +291,10 @@ pub struct Job {
     samples: Vec<f32>,
     session: String,
     vocabulary: Vec<String>,
-    /// The language the dictation was asked for, as Labs › Sound-alike
-    /// vocabulary reads it.
-    language: String,
+    /// The language the cloud service was asked for, as Labs › Sound-alike
+    /// vocabulary reads it: Qwen's own setting, none for Dropline, which
+    /// detects it.
+    language: &'static str,
     submitted: Instant,
     cloud: Cloud,
 }
@@ -321,7 +322,10 @@ pub fn job(samples: &[f32], submitted: Instant) -> Option<Job> {
         samples: samples.to_vec(),
         session: prepared.unwrap_or_else(new_session),
         vocabulary: crate::dictation::vocabulary::terms(),
-        language: crate::app_settings::transcription_selection().1.language,
+        language: match cloud {
+            Cloud::Dropline => "",
+            Cloud::Qwen(_) => crate::fork::qwen3::settings().language.id().unwrap_or(""),
+        },
         submitted,
         cloud,
     })
@@ -402,7 +406,7 @@ fn answer(
             );
             status(None);
             remember(job.submitted, job.cloud.name().to_owned());
-            let text = corrected(text, &job.language);
+            let text = corrected(text, job.language);
             if let Local::Running(pending) = local {
                 let watched = std::thread::Builder::new()
                     .name("hex-dropline-local".into())
@@ -633,7 +637,7 @@ mod tests {
             samples: vec![0.0; 1_600],
             session: new_session(),
             vocabulary: Vec::new(),
-            language: String::new(),
+            language: "",
             submitted: Instant::now(),
             cloud: Cloud::Dropline,
         }
@@ -949,7 +953,7 @@ mod tests {
     fn cloud_text(cloud: Cloud, text: &str) -> String {
         let job = Job {
             cloud,
-            language: "en".into(),
+            language: "en",
             ..qa_job()
         };
         let local = Local::Deferred(Box::new(|| Err("qa-the local model never runs".into())));

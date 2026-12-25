@@ -265,9 +265,11 @@ heard no speech, so the dictation inserts nothing and does not fall back.
   treating either spelling as a rule for every name or phrase. Local and fallback transcripts bypass
   this parser.
 - `answer` in `src/fork/dropline.rs` corrects every cloud answer (Dropline and the three Qwen models) as a
-  local whole-clip run of a prompt model is corrected in `gguf_session`: each listed "Misheard as" spelling
-  becomes its term (`vocabulary::correct_sounds_like`), then, only while Labs › Sound-alike vocabulary is
-  on, `vocabulary::correct_sound_alikes` runs in the language the dictation asked for. Neither runs while
+  local whole-clip run of a prompt model is corrected in `gguf_session`: each usable "Misheard as" spelling
+  (at least two letters or digits, not the term itself) becomes its term wherever it is not part of a
+  vocabulary term (`vocabulary::correct_sounds_like`), then, only while Labs › Sound-alike vocabulary is
+  on, `vocabulary::correct_sound_alikes` runs in Qwen's 語言 setting (none for Dropline, which detects the
+  language). Neither runs while
   the Vocabulary boost is Off. Both read the focused mode's terms (`vocabulary::for_dictation`), as the
   local run does. The answer is already Traditional Chinese, so a Traditional spelling matches it. A local
   fallback's text was corrected by its own run and is not corrected again. Live text and meetings
