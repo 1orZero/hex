@@ -291,6 +291,10 @@ pub struct Job {
     samples: Vec<f32>,
     session: String,
     vocabulary: Vec<String>,
+    /// The language the cloud service was asked for, as Labs › Sound-alike
+    /// vocabulary reads it: Qwen's own setting, none for Dropline, which
+    /// detects it.
+    language: &'static str,
     submitted: Instant,
     cloud: Cloud,
 }
@@ -318,6 +322,10 @@ pub fn job(samples: &[f32], submitted: Instant) -> Option<Job> {
         samples: samples.to_vec(),
         session: prepared.unwrap_or_else(new_session),
         vocabulary: crate::dictation::vocabulary::terms(),
+        language: match cloud {
+            Cloud::Dropline => "",
+            Cloud::Qwen(_) => crate::fork::qwen3::settings().language.id().unwrap_or(""),
+        },
         submitted,
         cloud,
     })
@@ -398,6 +406,7 @@ fn answer(
             );
             status(None);
             remember(job.submitted, job.cloud.name().to_owned());
+            let text = corrected(text, job.language);
             if let Local::Running(pending) = local {
                 let watched = std::thread::Builder::new()
                     .name("hex-dropline-local".into())
@@ -438,6 +447,23 @@ fn answer(
             transcribed
         }
     }
+}
+
+/// A cloud answer with the vocabulary's corrections, as `gguf_session`
+/// corrects a local whole-clip run of a prompt model: each "sounds like"
+/// spelling becomes its term, then Labs › Sound-alike vocabulary. Both skip
+/// themselves while the boost is Off, and read the focused mode's terms only
+/// inside a dictation, as the local run does on the engine thread.
+fn corrected(text: String, language: &str) -> String {
+    let mut transcript = transcribe_cpp::Transcript {
+        text,
+        ..Default::default()
+    };
+    crate::dictation::vocabulary::for_dictation(|| {
+        crate::dictation::vocabulary::correct_sounds_like(&mut transcript);
+        crate::dictation::vocabulary::correct_sound_alikes(&mut transcript, language);
+    });
+    transcript.text
 }
 
 fn remember(submitted: Instant, model: String) {
@@ -611,6 +637,7 @@ mod tests {
             samples: vec![0.0; 1_600],
             session: new_session(),
             vocabulary: Vec::new(),
+            language: "",
             submitted: Instant::now(),
             cloud: Cloud::Dropline,
         }
@@ -903,6 +930,120 @@ mod tests {
         .unwrap();
         assert_eq!(transcribed.text, "qa-Dropline");
         assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    use crate::dictation::vocabulary::{VocabularyBoost, VocabularyEntry};
+
+    fn qa_entries() -> Vec<VocabularyEntry> {
+        let entry = |term: &str, sounds_like: &[&str]| VocabularyEntry {
+            term: term.into(),
+            sounds_like: sounds_like
+                .iter()
+                .map(|spelling| (*spelling).into())
+                .collect(),
+        };
+        vec![
+            entry("QaMole CLI", &["qa molcli"]),
+            entry("QaBox", &["測試機"]),
+            entry("Stacey", &[]),
+        ]
+    }
+
+    /// `answer`'s text when `cloud` answers `text`.
+    fn cloud_text(cloud: Cloud, text: &str) -> String {
+        let job = Job {
+            cloud,
+            language: "en",
+            ..qa_job()
+        };
+        let local = Local::Deferred(Box::new(|| Err("qa-the local model never runs".into())));
+        let text = text.to_owned();
+        answer(Some(job), local, move |_| Ok(text), |_| {})
+            .unwrap()
+            .text
+    }
+
+    const CLOUDS: [Cloud; 4] = [
+        Cloud::Dropline,
+        Cloud::Qwen(Model::Qwen3),
+        Cloud::Qwen(Model::Batch),
+        Cloud::Qwen(Model::Stream),
+    ];
+
+    #[test]
+    fn every_cloud_answer_takes_the_vocabulary_spellings() {
+        crate::dictation::vocabulary::apply(&qa_entries(), VocabularyBoost::Normal);
+        for cloud in CLOUDS {
+            assert_eq!(
+                cloud_text(cloud, "qa run qa molcli now"),
+                "qa run QaMole CLI now",
+                "{cloud:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_chinese_spelling_matches_the_traditional_answer() {
+        crate::dictation::vocabulary::apply(&qa_entries(), VocabularyBoost::Normal);
+        // The clients convert their answers before `answer` sees them.
+        let answered = traditional("qa 打开测试机");
+        assert_eq!(answered, "qa 打開測試機");
+        assert_eq!(
+            cloud_text(Cloud::Qwen(Model::Stream), &answered),
+            "qa 打開QaBox"
+        );
+    }
+
+    #[test]
+    fn cloud_answers_keep_their_spellings_while_the_boost_is_off() {
+        crate::dictation::vocabulary::apply(&qa_entries(), VocabularyBoost::Off);
+        for cloud in CLOUDS {
+            assert_eq!(
+                cloud_text(cloud, "qa run qa molcli now"),
+                "qa run qa molcli now"
+            );
+        }
+    }
+
+    #[test]
+    fn cloud_answers_take_sound_alikes_only_with_the_lab_on() {
+        crate::dictation::vocabulary::apply(&qa_entries(), VocabularyBoost::Normal);
+        crate::labs::apply(&crate::app_settings::LabsSettings::default());
+        assert_eq!(
+            cloud_text(Cloud::Dropline, "qa send it to Stacy"),
+            "qa send it to Stacy"
+        );
+        crate::labs::apply(&crate::app_settings::LabsSettings {
+            sound_alike_vocabulary: true,
+            ..Default::default()
+        });
+        for cloud in CLOUDS {
+            assert_eq!(
+                cloud_text(cloud, "qa send it to Stacy"),
+                "qa send it to Stacey"
+            );
+        }
+        crate::labs::apply(&crate::app_settings::LabsSettings::default());
+    }
+
+    #[test]
+    fn the_local_fallback_is_not_corrected_again() {
+        // The local run already corrected its own text (`gguf_session`).
+        crate::dictation::vocabulary::apply(&qa_entries(), VocabularyBoost::Normal);
+        let engine = engine();
+        let local = Local::Running(
+            engine
+                .foreground(vec![], Box::new(|_, _| Ok("qa run qa molcli now".into())))
+                .unwrap(),
+        );
+        let transcribed = answer(
+            Some(qa_job()),
+            local,
+            |_| Err(client::Failure::Timeout),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(transcribed.text, "qa run qa molcli now");
     }
 
     #[test]

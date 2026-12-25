@@ -30,7 +30,7 @@ impl Language {
     }
 
     /// The code Qwen3-ASR-Flash's `asr_options.language` takes; none for auto.
-    pub(super) fn id(self) -> Option<&'static str> {
+    pub(crate) fn id(self) -> Option<&'static str> {
         match self {
             Self::Auto => None,
             Self::Zh => Some("zh"),
